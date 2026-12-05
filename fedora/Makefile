@@ -34,8 +34,14 @@ install-regolith-doctor:
 	$(CP) target/release/regolith-doctor "$(DESTDIR)/usr/bin/"
 	@$(MAKE) -f fedora/Makefile post-install
 
+.PHONY: install-regolith-doctor-gtk
+install-regolith-doctor-gtk:
+	$(INSTALL) -d "$(DESTDIR)/usr/bin"
+	$(CP) target/release/regolith-doctor-gtk "$(DESTDIR)/usr/bin/"
+	@$(MAKE) -f fedora/Makefile post-install
+
 .PHONY: install post-install
-install: install-regolith-doctor
+install: install-regolith-doctor install-regolith-doctor-gtk
 
 post-install:
 	@if [ -z "$(DESTDIR)" ]; then \
