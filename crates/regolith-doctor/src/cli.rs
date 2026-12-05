@@ -5,6 +5,8 @@ use std::path::PathBuf;
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use doctor_core::{Area, CheckId, Session};
 
+pub use crate::compare::CompareArea;
+
 /// Diagnose Regolith Desktop problems and fix them where it is safe.
 #[derive(Debug, Parser)]
 #[command(name = "regolith-doctor", version, about, propagate_version = true)]
@@ -162,7 +164,7 @@ pub enum Command {
     },
     /// List fix transactions
     History,
-    /// Ask i3 and sway themselves to validate the configuration (not implemented yet)
+    /// Ask i3 and sway themselves to check each session's configuration, every message mapped to its file and line
     Validate {
         /// Session to validate
         #[arg(long, value_enum, default_value_t = SessionArg::Both)]
@@ -179,6 +181,40 @@ pub enum Command {
         /// Snapshot action.
         #[command(subcommand)]
         action: SnapshotAction,
+    },
+    /// Show what changed for Regolith between two systems: two roots, two snapshots, or a root with its snapshot
+    Compare {
+        /// The "before" side: a root directory, or a directory holding `snapshot.json`
+        #[arg(long, value_name = "SIDE")]
+        from: PathBuf,
+        /// The "after" side: a root directory, or a directory holding `snapshot.json`
+        #[arg(long, value_name = "SIDE")]
+        to: PathBuf,
+        /// Replay the session recorded in DIR for the "before" root
+        #[arg(long, value_name = "DIR")]
+        from_snapshot: Option<PathBuf>,
+        /// Replay the session recorded in DIR for the "after" root
+        #[arg(long, value_name = "DIR")]
+        to_snapshot: Option<PathBuf>,
+        /// Only this area (repeatable)
+        #[arg(long, value_enum, value_name = "AREA")]
+        area: Vec<CompareArea>,
+        /// Only per-session changes about this session
+        #[arg(long, value_enum, default_value_t = SessionArg::Both)]
+        session: SessionArg,
+        /// Every package, source entry and settings row, not only the ones that concern Regolith
+        #[arg(long)]
+        all: bool,
+    },
+    /// Foretell what an Ubuntu release upgrade to CODENAME would do to Regolith
+    UpgradeCheck {
+        /// The release to upgrade to, by codename, for example `stonking`
+        /// (required; checked after `--snapshot` and `--user`)
+        #[arg(long, value_name = "CODENAME")]
+        to: Option<String>,
+        /// The directory holding the target release's `*_Packages` lists, on this machine
+        #[arg(long, value_name = "DIR")]
+        lists: Option<PathBuf>,
     },
     /// Print a support report for bug reports: what regolith-diagnostic prints, then the findings, with private data replaced
     Report {
@@ -205,27 +241,4 @@ pub enum SnapshotAction {
         /// Directory to write
         dir: PathBuf,
     },
-}
-
-impl Command {
-    /// The command's name, for messages.
-    pub fn name(&self) -> &'static str {
-        match self {
-            Command::Check { .. } => "check",
-            Command::Explain { .. } => "explain",
-            Command::Session { .. } => "session",
-            Command::Keys { .. } => "keys",
-            Command::Settings { .. } => "settings",
-            Command::Bar { .. } => "bar",
-            Command::Keyboard { .. } => "keyboard",
-            Command::Config { .. } => "config",
-            Command::Fix { .. } => "fix",
-            Command::Undo { .. } => "undo",
-            Command::History => "history",
-            Command::Validate { .. } => "validate",
-            Command::Live { .. } => "live",
-            Command::Snapshot { .. } => "snapshot save",
-            Command::Report { .. } => "report",
-        }
-    }
 }

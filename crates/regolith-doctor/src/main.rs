@@ -5,6 +5,7 @@
 
 mod bar;
 mod cli;
+mod compare;
 mod config;
 mod fix;
 mod keyboard;
@@ -14,14 +15,18 @@ mod report;
 mod session;
 mod settings;
 mod snapshot;
+mod upgrade;
+mod validate;
 
 use std::io::Write;
-use std::path::{Component, Path, PathBuf};
+use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
 
-use clap::Parser;
+use clap::parser::ValueSource;
+use clap::{ArgMatches, CommandFactory, FromArgMatches};
 use doctor_core::probe::{LiveEnv, Probes};
+use doctor_core::report::Skipped;
 use doctor_core::{CheckId, Context, ExitStatus, Report, RootFs, Selection, Severity};
 use serde::Serialize;
 
@@ -38,9 +43,19 @@ enum Failure {
     Reported,
 }
 
+/// Whether an option was given on the command line, before or after the
+/// command.
+fn given(matches: &ArgMatches, id: &str) -> bool {
+    matches.value_source(id) == Some(ValueSource::CommandLine)
+        || matches.subcommand().is_some_and(|(_, sub)| given(sub, id))
+}
+
 fn main() -> ExitCode {
-    let cli = match Cli::try_parse() {
-        Ok(cli) => cli,
+    let parsed = Cli::command()
+        .try_get_matches()
+        .and_then(|matches| Cli::from_arg_matches(&matches).map(|cli| (cli, matches)));
+    let (cli, matches) = match parsed {
+        Ok(parsed) => parsed,
         Err(e) => {
             // Help and version go to stdout and exit 0; real usage errors
             // exit with the doctor's usage status.
@@ -52,7 +67,8 @@ fn main() -> ExitCode {
             };
         }
     };
-    let status = match run(&cli) {
+    let root_or_snapshot_given = given(&matches, "root") || given(&matches, "snapshot");
+    let status = match run(&cli, root_or_snapshot_given) {
         Ok(status) => status,
         Err(Failure::NotImplemented(what)) => {
             eprintln!("regolith-doctor: {what} is not implemented yet");
@@ -67,8 +83,37 @@ fn main() -> ExitCode {
     ExitCode::from(status.code())
 }
 
-fn run(cli: &Cli) -> Result<ExitStatus, Failure> {
+fn run(cli: &Cli, root_or_snapshot_given: bool) -> Result<ExitStatus, Failure> {
     let global = &cli.global;
+    if let Command::Compare {
+        from,
+        to,
+        from_snapshot,
+        to_snapshot,
+        area,
+        session,
+        all,
+    } = &cli.command
+    {
+        // `compare` brings its own sides and probes.
+        return compare::compare(
+            global,
+            &compare::CompareArgs {
+                from,
+                to,
+                from_snapshot: from_snapshot.as_deref(),
+                to_snapshot: to_snapshot.as_deref(),
+                areas: area,
+                session: *session,
+                all: *all,
+                root_or_snapshot_given,
+            },
+        );
+    }
+    // It asks no session, so it never loads a snapshot.
+    if let Command::UpgradeCheck { to, lists } = &cli.command {
+        return upgrade::upgrade_check(global, to.as_deref(), lists.as_deref());
+    }
     let probes = probes(global, &cli.command)?;
     match &cli.command {
         Command::Check { area, id, session } => {
@@ -83,6 +128,7 @@ fn run(cli: &Cli) -> Result<ExitStatus, Failure> {
                 ids: id.clone(),
                 areas: area.clone(),
                 session: session.session(),
+                ..Selection::default()
             };
             let registry = doctor_checks::registry();
             for wanted in id {
@@ -162,13 +208,17 @@ fn run(cli: &Cli) -> Result<ExitStatus, Failure> {
         Command::Undo { txid } => fix::undo(global, txid.as_deref()),
         Command::Config { session } => config::config(global, *session),
         Command::History => fix::history(global),
-        other => Err(Failure::NotImplemented(format!("`{}`", other.name()))),
+        Command::Validate { session } => validate::validate(global, *session),
+        // Both returned above, before the probes.
+        Command::Compare { .. } | Command::UpgradeCheck { .. } => {
+            unreachable!("compare and upgrade-check run before the probes are read")
+        }
     }
 }
 
 /// Whether the root is `/`, the only root whose session can be asked.
 pub(crate) fn is_live_root(global: &Global) -> bool {
-    std::fs::canonicalize(&global.root).is_ok_and(|r| r == Path::new("/"))
+    doctor_core::invocation::is_live_root(&global.root)
 }
 
 /// The probes of a run. With `--snapshot`, the recording, for every
@@ -206,29 +256,7 @@ fn probes(global: &Global, command: &Command) -> Result<Arc<Probes>, Failure> {
 /// `.` and `..` are resolved lexically, and a relative `--home` is taken
 /// from the root.
 pub(crate) fn home(global: &Global) -> Option<PathBuf> {
-    let given = match &global.home {
-        Some(home) => home.clone(),
-        None => {
-            let home = std::env::var_os("HOME")
-                .filter(|_| is_live_root(global))
-                .map(PathBuf::from)?;
-            if !home.is_absolute() {
-                return None;
-            }
-            home
-        }
-    };
-    let mut normal = PathBuf::from("/");
-    for component in Path::new("/").join(given).components() {
-        match component {
-            Component::Normal(part) => normal.push(part),
-            Component::ParentDir => {
-                normal.pop();
-            }
-            Component::RootDir | Component::CurDir | Component::Prefix(_) => {}
-        }
-    }
-    Some(normal)
+    doctor_core::invocation::home(global.home.as_deref(), is_live_root(global))
 }
 
 fn explain(topic: &str, json: bool) -> Result<ExitStatus, Failure> {
@@ -301,13 +329,24 @@ pub(crate) fn findings_text(report: &Report) -> String {
     for failure in &report.failures {
         let _ = writeln!(out, "{} failed to run: {}", failure.id, failure.message);
     }
-    if !report.skipped.is_empty() {
-        let ids: Vec<String> = report.skipped.iter().map(|s| s.id.to_string()).collect();
-        let _ = writeln!(
-            out,
-            "skipped, no running session and no snapshot: {}",
-            ids.join(", ")
-        );
+    for (reason, why) in [
+        (Skipped::NEEDS_SESSION, "no running session and no snapshot"),
+        (Skipped::NEEDS_DPKG, "not a dpkg system"),
+        (Skipped::NEEDS_RPM, "not an rpm system"),
+        (
+            Skipped::NEEDS_PROGRAMS,
+            "no programs are started for another root, a snapshot or a report",
+        ),
+    ] {
+        let ids: Vec<String> = report
+            .skipped
+            .iter()
+            .filter(|s| s.reason == reason)
+            .map(|s| s.id.to_string())
+            .collect();
+        if !ids.is_empty() {
+            let _ = writeln!(out, "skipped, {why}: {}", ids.join(", "));
+        }
     }
     let plural = |n: usize, word: &str| format!("{n} {word}{}", if n == 1 { "" } else { "s" });
     let _ = writeln!(

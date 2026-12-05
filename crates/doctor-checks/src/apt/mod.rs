@@ -22,10 +22,20 @@ use doctor_core::{
     Severity, dpkg,
 };
 
-use origin::{Layout, Origin, classify, is_regolith_host};
+use origin::is_regolith_host;
+
+pub(crate) use origin::{Layout, Origin, classify};
 
 pub(crate) use chain::current_sources;
+pub use series::installed_series;
 pub(crate) use system::System;
+
+/// Whether a source URI is a Regolith entry by APT-001's host rule: http or
+/// https on the current archive host or a retired Regolith endpoint (the
+/// old Launchpad PPA included).
+pub fn is_regolith_uri(uri: &str) -> bool {
+    classify(uri).is_some()
+}
 
 /// Sessions every APT check and finding concerns.
 const SESSIONS: &[Session] = &[Session::I3, Session::Sway];
@@ -52,6 +62,10 @@ macro_rules! apt_checks {
                         sessions: SESSIONS,
                         fix_class: Self::FIX_CLASS,
                     }
+                }
+
+                fn package_system(&self) -> Option<doctor_core::installed::PackageSystem> {
+                    Some(doctor_core::installed::PackageSystem::Dpkg)
                 }
 
                 fn run(&self, cx: &Context) -> Result<Vec<Finding>, CheckError> {
