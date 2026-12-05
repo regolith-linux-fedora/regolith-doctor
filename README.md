@@ -2,7 +2,7 @@
 
 A tool that diagnoses problems in a [Regolith Desktop](https://regolith-desktop.com) installation and fixes them where that is safe. It knows the common ways a Regolith system goes wrong (apt sources, package sets, window manager partials, Xresources, looks, session environment, bars, displays, keyboard, power) and explains each finding with the file and line it comes from.
 
-It has a command-line interface; a GTK4 window is planned on top of the same core.
+It has a command-line interface and a GTK 4 window, `regolith-doctor-gtk`, on top of the same core.
 
 ## Status
 
@@ -14,7 +14,13 @@ Early development. The workspace, the command-line skeleton, the core types, the
 
 The doctor also asks the session you sit in: i3 or sway over their IPC socket, the session bus (notification daemons, the desktop portal, the systemd user manager), the X11 resource database and the compositor's journal. `live` prints what the running session reports in one shape for both window managers, and eight live checks judge it: a running configuration older than the files (CFG-015), loaded resources that differ from the Xresources file (XRES-009), workspace rules naming missing outputs (DISP-003), phantom outputs (DISP-004), a tray that shows on no output (BAR-004), a dead or crash-looping compositor (COMP-004), a portal that does not answer (PORT-002) and two notification daemons at once (NOTIF-002). `snapshot save DIR` records every answer, and `--snapshot DIR` judges the recording later, for any command, with the same verdicts; without a session or a snapshot the live checks are listed as skipped.
 
+`compare` sets two systems side by side, such as a backup taken before an upgrade and the system now, two snapshots, or a root with its snapshot, and lists what changed for Regolith: the release and Regolith series, Regolith's packages and what they depend on, the apt sources as apt reads them, effective resources and settings, how each session is put together, the doctor's findings and what the running session reports. Lines that only moved and sources that were only rewritten in another format are not changes; the JSON output has a fixed order and the exit status says whether anything changed.
+
+On the system it runs on, the doctor also consults the real programs. `validate` asks `i3 -C` and `sway -C -d` about each session's configuration and names the file and line behind every message, including i3's "Duplicate keybinding", which names none, and a check reports what they say that the static checks do not already cover. Another check parses each login file with the shell that reads it in each session and finds top-level `exit`, `exec` and `set -e`, and a third reads font names the way Pango does and asks fontconfig whether each family is installed, naming the package that provides it. Each program runs with a fixed environment in a private directory that is removed afterwards, and none runs for another root or a snapshot.
+
 `report` is the safe replacement for pasting `regolith-diagnostic` into a bug report: it prints the same sections in the same order, built from the files and the session's answers instead of by running programs, then the findings, with login names, home paths, host names, MAC and e-mail addresses and secrets replaced by tokens that are the same on every run. `report -o FILE` writes it as one reproducible `.tar.gz` attachment holding the text, a JSON form and a snapshot that replays with `--snapshot`.
+
+`upgrade-check --to CODENAME [--lists DIR]` foretells, before an Ubuntu release upgrade, what it will do to Regolith: whether the release upgrader would offer that release at all under the system's Prompt setting (and whether only its development mode would), whether the Regolith archive publishes the configured channel and series for it, how the upgrade switches the Regolith source off, and, from the target's package lists, which Regolith packages stay held, lose their candidate, are kept back, break a dependency, lean on a package the new release dropped or keep the old release's build. It reads files only and changes nothing.
 
 `fix`, `undo` and `history` work, with the apt-source fixes, the fix for autoremove, the session fixes, the resource fixes, the window manager configuration fixes, BAR-004's tray fix and mechanical fixes of bar and monitor-profile files in the home (a missing newline, a leftover file moved aside, a refused profile set apart); in a running session `fix` also reloads the window manager (CFG-015) and restarts the compositor unit (COMP-004). A fix shows its change as a patch first (`fix --dry-run`), touches only the broken part of a file, keeps each file's owner, group and mode, is written as one transaction that a failure or a crash rolls back, and can be undone later byte for byte. Fixes of files in the home keep their transactions in the home, so a user can fix their own files. When the doctor may not change a file, it says which command to run instead.
 
@@ -52,6 +58,14 @@ target/release/regolith-doctor report -o ~/regolith-report.tar.gz
 
 `--root` makes the doctor read another system tree instead of `/`, which is how the tests run checks against the fixtures in `tests/fixtures/`.
 
+The window needs the GTK 4 development files, version 4.12 or newer (`libgtk-4-dev` on Debian and Ubuntu, `gtk4-devel` on Fedora); `cargo build --release` builds it with the rest. Start it from a graphical session, X11 or Wayland; it takes the same `--root`, `--home` and `--snapshot` options and a starting `--session` filter:
+
+```sh
+target/release/regolith-doctor-gtk
+target/release/regolith-doctor-gtk --session sway
+target/release/regolith-doctor-gtk --snapshot ~/doctor-snapshot
+```
+
 ## Layout
 
 | Path | Contents |
@@ -59,6 +73,7 @@ target/release/regolith-doctor report -o ~/regolith-report.tar.gz
 | `crates/doctor-core` | Check ids, findings, reports, the check registry, file access under `--root` |
 | `crates/doctor-checks` | The checks and their compiled-in documentation |
 | `crates/regolith-doctor` | The command-line program |
+| `crates/regolith-doctor-gtk` | The GTK 4 window |
 | `data/` | Tables the checks use, with the source of each fact |
 | `docs/` | Design, command line and per-check documentation |
 | `tests/fixtures/` | System trees the tests run against |

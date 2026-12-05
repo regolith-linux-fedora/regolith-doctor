@@ -12,6 +12,7 @@ Source0:        %{name}-%{version}.tar.gz
 BuildRequires:  make
 BuildRequires:  cargo
 BuildRequires:  rust
+BuildRequires:  pkgconfig(gtk4)
 
 
 %description
@@ -20,6 +21,16 @@ repositories, package sets, window manager partials, Xresources, looks,
 session environment, bars, displays, keyboard, power) and explains each
 finding with the file and line it comes from. It fixes what is safe to fix,
 shows each fix as a patch first and can undo it.
+
+%package -n regolith-doctor-gtk
+Summary:        GTK 4 window for regolith-doctor
+
+%description -n regolith-doctor-gtk
+regolith-doctor-gtk is a GTK 4 window over the same core as regolith-doctor:
+findings by area or severity, the evidence and documentation of each
+finding side by side, and the fix flow with patch preview, apply and undo.
+It is a separate package so that regolith-doctor itself does not depend on
+GTK and keeps working when the graphical stack is what is broken.
 
 %prep
 %autosetup -n %{name}-%{version}
@@ -33,13 +44,13 @@ make -f fedora/Makefile check
 
 %install
 %make_install -f fedora/Makefile PREFIX=%{_prefix} LIBDIR=%{_libdir} SYSCONFDIR=%{_sysconfdir}
-# single-binary compiled package: own everything the build installed
-(cd %{buildroot} && find . \( -type f -o -type l \) | sed 's|^\.||' \
-   | sed -E 's|^(/usr/lib/python3[^/]*/site-packages/[^/]+)/.*|\1|; s|^(/usr/share/man/.*)$|\1*|' \
-   | sort -u | sed -E 's|^(/etc/.*)$|%config(noreplace) \1|') > regolith-doctor.files
 
-%files -f regolith-doctor.files
+%files
+/usr/bin/regolith-doctor
+
+%files -n regolith-doctor-gtk
+/usr/bin/regolith-doctor-gtk
 
 %changelog
-* Fri Dec 04 2026 Joseph Moon <joemoonmeta@meta.com> - 0.1.0-1
+* Sat Dec 05 2026 Joseph Moon <joemoonmeta@meta.com> - 0.1.0-1
 - Initial Fedora packaging generated from repos.json (Regolith Fedora POC)

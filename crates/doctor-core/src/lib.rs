@@ -16,6 +16,9 @@
 //!   its package lists.
 //! - [`dpkg`]: dpkg's database: the status file, file lists, md5sums,
 //!   diversions and alternatives.
+//! - [`sqlite`]: a read-only reader of SQLite database files.
+//! - [`rpmdb`]: rpm's database of installed packages, read with [`sqlite`].
+//! - [`journal`]: entries of systemd's journal files, read without journalctl.
 //! - [`version`]: Debian version numbers and their ordering.
 //! - [`relation`]: dependency expressions such as `Depends`.
 //! - [`installed`]: the installed set: installed packages, what satisfies a
@@ -39,6 +42,8 @@
 //!   i3status-rs does.
 //! - [`kanshi`]: monitor profiles, judged the way kanshi reads them.
 //! - [`program`]: the program a command line starts, found inside the root.
+//! - [`invocation`]: what the doctor's programs share about their options:
+//!   the home a run inspects and the commands they print.
 //! - [`fix`]: the fix engine: plans, transactions, undo and history.
 //! - [`edit`]: byte-preserving edits of apt sources, apt configuration and
 //!   `extended_states`; [`diff`]: unified diffs of the changes;
@@ -53,10 +58,15 @@
 //!   preprocessor, the line grammars, the load order and look selection,
 //!   and the key catalogue.
 //! - [`wm`]: the window manager configuration of each session: the files
-//!   i3 and sway read, their variables, bindings, bars and execs.
+//!   i3 and sway read, their variables, bindings, bars and execs, and what
+//!   the window managers' own checkers say about it.
 //! - [`redact`]: the replacement of private data in the support report;
 //!   [`archive`]: its bundle, a ustar archive in a gzip member, compressed
 //!   by [`deflate`]; [`utc`]: calendar times.
+//! - [`spawn`]: the programs the doctor may start besides the journal
+//!   reader (the two configuration checkers, the two shells in parse-only
+//!   mode and `fc-match`), each in a private directory under a timeout;
+//!   [`fonts`]: Pango font descriptions and fontconfig family names.
 //!
 //! Checks never read the system's files directly; they go through
 //! [`rootfs::RootFs`] so that the same code runs against `/` and against a
@@ -74,6 +84,7 @@ pub mod dpkg;
 pub mod edit;
 pub mod finding;
 pub mod fix;
+pub mod fonts;
 pub mod gsettings;
 pub mod gvariant;
 pub mod gvdb;
@@ -81,6 +92,8 @@ pub mod i3status_rs;
 pub mod i3xrocks;
 pub mod id;
 pub mod installed;
+pub mod invocation;
+pub mod journal;
 pub mod kanshi;
 pub mod markup;
 pub mod md5;
@@ -94,9 +107,12 @@ pub mod relation;
 pub mod report;
 pub mod resources;
 pub mod rootfs;
+pub mod rpmdb;
 pub mod session;
 pub mod sha256;
 pub mod sources;
+pub mod spawn;
+pub mod sqlite;
 pub mod utc;
 pub mod version;
 pub mod wm;

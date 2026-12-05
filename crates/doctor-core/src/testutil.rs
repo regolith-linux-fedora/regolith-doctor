@@ -255,3 +255,467 @@ pub fn gvdb(values: &[(&str, Vec<u8>)], locks: &[&str]) -> Vec<u8> {
     out[20..24].copy_from_slice(&end.to_le_bytes());
     out
 }
+
+/// The type, count and data of one rpm header entry.
+type RpmData = (u32, usize, Vec<u8>);
+
+/// One file of an [`Rpm`] test package, as rpm records it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RpmFile {
+    /// The path.
+    pub path: String,
+    /// `st_mode`: the file type and the permission bits.
+    pub mode: u16,
+    /// `RPMFILE_*` flags.
+    pub flags: u32,
+    /// The hex digest of a regular file's contents.
+    pub digest: String,
+    /// A link's target.
+    pub link: String,
+    /// `RPMFILE_STATE_*`.
+    pub state: u8,
+}
+
+impl RpmFile {
+    /// A regular file with these contents (SHA-256 digest).
+    pub fn regular(path: &str, contents: &str) -> RpmFile {
+        RpmFile {
+            path: path.to_owned(),
+            mode: 0o100_644,
+            flags: 0,
+            digest: crate::sha256::hex(contents.as_bytes()),
+            link: String::new(),
+            state: 0,
+        }
+    }
+
+    /// A `%config(noreplace)` file with these contents.
+    pub fn config(path: &str, contents: &str) -> RpmFile {
+        RpmFile {
+            flags: 1 | 16,
+            ..RpmFile::regular(path, contents)
+        }
+    }
+
+    /// A symbolic link.
+    pub fn link(path: &str, target: &str) -> RpmFile {
+        RpmFile {
+            path: path.to_owned(),
+            mode: 0o120_777,
+            flags: 0,
+            digest: String::new(),
+            link: target.to_owned(),
+            state: 0,
+        }
+    }
+
+    /// A directory.
+    pub fn dir(path: &str) -> RpmFile {
+        RpmFile {
+            path: path.to_owned(),
+            mode: 0o040_755,
+            flags: 0,
+            digest: String::new(),
+            link: String::new(),
+            state: 0,
+        }
+    }
+
+    /// The same file with these `RPMFILE_*` flags.
+    pub fn with_flags(mut self, flags: u32) -> RpmFile {
+        self.flags = flags;
+        self
+    }
+
+    /// The same file in this `RPMFILE_STATE_*`.
+    pub fn with_state(mut self, state: u8) -> RpmFile {
+        self.state = state;
+        self
+    }
+}
+
+/// A package of an rpm database built by [`rpm_database`].
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Rpm {
+    /// `Name`.
+    pub name: String,
+    /// `Epoch`.
+    pub epoch: Option<i32>,
+    /// `Version`.
+    pub version: String,
+    /// `Release`.
+    pub release: String,
+    /// `Arch`.
+    pub arch: Option<String>,
+    /// `Vendor`.
+    pub vendor: Option<String>,
+    /// `InstallTime`.
+    pub install_time: Option<i32>,
+    /// What it provides besides itself.
+    pub provides: Vec<String>,
+    /// What it requires.
+    pub requires: Vec<String>,
+    /// What it recommends.
+    pub recommends: Vec<String>,
+    /// What it supplements.
+    pub supplements: Vec<String>,
+    /// Its files.
+    pub files: Vec<RpmFile>,
+    /// `FILEDIGESTALGO`; absent when `None`.
+    pub digest_algo: Option<i32>,
+}
+
+impl Rpm {
+    /// A Fedora package: version 1.0, release 1.fc44, x86_64, SHA-256 file
+    /// digests.
+    pub fn new(name: &str) -> Rpm {
+        Rpm {
+            name: name.to_owned(),
+            version: "1.0".to_owned(),
+            release: "1.fc44".to_owned(),
+            arch: Some("x86_64".to_owned()),
+            vendor: Some("Fedora Project".to_owned()),
+            digest_algo: Some(8),
+            ..Rpm::default()
+        }
+    }
+
+    /// A package of the Regolith COPR.
+    pub fn regolith(name: &str) -> Rpm {
+        Rpm {
+            vendor: Some("Fedora Copr - group @regolith".to_owned()),
+            ..Rpm::new(name)
+        }
+    }
+
+    /// The same package with these files.
+    pub fn with_files(mut self, files: Vec<RpmFile>) -> Rpm {
+        self.files = files;
+        self
+    }
+
+    /// The header blob rpm would store.
+    pub fn header(&self) -> Vec<u8> {
+        fn string(s: &str) -> (u32, usize, Vec<u8>) {
+            let mut b = s.as_bytes().to_vec();
+            b.push(0);
+            (6, 1, b)
+        }
+        fn strings<S: AsRef<str>>(list: &[S]) -> (u32, usize, Vec<u8>) {
+            let mut b = Vec::new();
+            for s in list {
+                b.extend(s.as_ref().as_bytes());
+                b.push(0);
+            }
+            (8, list.len(), b)
+        }
+        fn int32(list: &[i32]) -> (u32, usize, Vec<u8>) {
+            (
+                4,
+                list.len(),
+                list.iter().flat_map(|n| n.to_be_bytes()).collect(),
+            )
+        }
+        let evr = format!("{}-{}", self.version, self.release);
+        let mut provide_names = vec![self.name.clone()];
+        provide_names.extend(self.provides.iter().cloned());
+        let mut provide_flags = vec![8];
+        provide_flags.extend(self.provides.iter().map(|_| 0));
+        let mut provide_versions = vec![evr];
+        provide_versions.extend(self.provides.iter().map(|_| String::new()));
+        let mut entries: Vec<(u32, RpmData)> = vec![
+            (1000, string(&self.name)),
+            (1001, string(&self.version)),
+            (1002, string(&self.release)),
+            (1047, strings(&provide_names)),
+            (1112, int32(&provide_flags)),
+            (1113, strings(&provide_versions)),
+        ];
+        if let Some(arch) = &self.arch {
+            entries.push((1022, string(arch)));
+        }
+        if let Some(epoch) = self.epoch {
+            entries.push((1003, int32(&[epoch])));
+        }
+        if let Some(vendor) = &self.vendor {
+            entries.push((1011, string(vendor)));
+        }
+        if let Some(time) = self.install_time {
+            entries.push((1008, int32(&[time])));
+        }
+        let mut requires = self.requires.clone();
+        requires.push("rpmlib(CompressedFileNames)".to_owned());
+        entries.push((1049, strings(&requires)));
+        if !self.recommends.is_empty() {
+            entries.push((5046, strings(&self.recommends)));
+        }
+        if !self.supplements.is_empty() {
+            entries.push((5052, strings(&self.supplements)));
+        }
+        if let Some(algo) = self.digest_algo {
+            entries.push((5011, int32(&[algo])));
+        }
+        if !self.files.is_empty() {
+            let mut dirs: Vec<String> = Vec::new();
+            let mut index = Vec::new();
+            let mut bases = Vec::new();
+            for f in &self.files {
+                let (dir, base) = f.path.rsplit_once('/').expect("an absolute path");
+                let dir = format!("{dir}/");
+                let i = dirs.iter().position(|d| *d == dir).unwrap_or_else(|| {
+                    dirs.push(dir.clone());
+                    dirs.len() - 1
+                });
+                index.push(i as i32);
+                bases.push(base.to_owned());
+            }
+            let modes: Vec<u8> = self
+                .files
+                .iter()
+                .flat_map(|f| f.mode.to_be_bytes())
+                .collect();
+            let flags: Vec<i32> = self.files.iter().map(|f| f.flags as i32).collect();
+            let digests: Vec<&str> = self.files.iter().map(|f| f.digest.as_str()).collect();
+            let links: Vec<&str> = self.files.iter().map(|f| f.link.as_str()).collect();
+            let states: Vec<u8> = self.files.iter().map(|f| f.state).collect();
+            entries.push((1117, strings(&bases)));
+            entries.push((1118, strings(&dirs)));
+            entries.push((1116, int32(&index)));
+            entries.push((1030, (3, self.files.len(), modes)));
+            entries.push((1037, int32(&flags)));
+            entries.push((1035, strings(&digests)));
+            entries.push((1036, strings(&links)));
+            entries.push((1029, (1, states.len(), states)));
+        }
+        rpm_header(
+            &entries
+                .into_iter()
+                .map(|(tag, (kind, count, data))| (tag, kind, count, data))
+                .collect::<Vec<_>>(),
+        )
+    }
+}
+
+/// A header blob with the given entries (tag, type, count, data), each
+/// aligned as rpm aligns its type.
+pub fn rpm_header(entries: &[(u32, u32, usize, Vec<u8>)]) -> Vec<u8> {
+    let mut index = Vec::new();
+    let mut data = Vec::new();
+    for (tag, kind, count, bytes) in entries {
+        let align = match kind {
+            3 => 2,
+            4 => 4,
+            5 => 8,
+            _ => 1,
+        };
+        while data.len() % align != 0 {
+            data.push(0);
+        }
+        index.extend(tag.to_be_bytes());
+        index.extend(kind.to_be_bytes());
+        index.extend((data.len() as u32).to_be_bytes());
+        index.extend((*count as u32).to_be_bytes());
+        data.extend(bytes);
+    }
+    let mut out = Vec::new();
+    out.extend(((index.len() / 16) as u32).to_be_bytes());
+    out.extend((data.len() as u32).to_be_bytes());
+    out.extend(index);
+    out.extend(data);
+    out
+}
+
+/// An `rpmdb.sqlite` holding the packages, in order.
+pub fn rpm_database(packages: &[Rpm]) -> Vec<u8> {
+    rpm_database_of_headers(&packages.iter().map(Rpm::header).collect::<Vec<_>>())
+}
+
+/// An `rpmdb.sqlite` holding the header blobs, in order.
+pub fn rpm_database_of_headers(headers: &[Vec<u8>]) -> Vec<u8> {
+    use crate::sqlite::Value;
+    let mut b = crate::sqlite::tests::Builder::new(4096);
+    let rows: Vec<(i64, Vec<Value>)> = headers
+        .iter()
+        .enumerate()
+        .map(|(i, h)| (i as i64 + 1, vec![Value::Null, Value::Blob(h.clone())]))
+        .collect();
+    // One row per leaf: a header with files fills most of a page.
+    let root = b.table(&rows, 1);
+    b.finish(&[("Packages", root)])
+}
+
+/// A journal file holding `entries` (`__REALTIME_TIMESTAMP` and fields),
+/// in the regular or the compact layout, laid out as journald lays it out:
+/// header, the two hash tables, field objects, data objects (each with its
+/// first entry and an entry array for the others), entry objects. The
+/// payloads listed in `compressed` are flagged as ZSTD-compressed (and
+/// left as they are). Hash values are not computed: the doctor walks the
+/// chains rather than hashing.
+pub fn journal_file(
+    entries: &[(u64, Vec<(&str, String)>)],
+    compact: bool,
+    compressed: &[&str],
+) -> Vec<u8> {
+    const HEADER: u64 = 272;
+    const BUCKETS: u64 = 7;
+    fn align(n: u64) -> u64 {
+        n.div_ceil(8) * 8
+    }
+    // Distinct field names and payloads, in first-seen order.
+    let mut names: Vec<String> = Vec::new();
+    let mut payloads: Vec<(String, usize, Vec<usize>)> = Vec::new();
+    for (i, (_, fields)) in entries.iter().enumerate() {
+        for (name, value) in fields {
+            let payload = format!("{name}={value}");
+            let field = match names.iter().position(|n| n == name) {
+                Some(f) => f,
+                None => {
+                    names.push((*name).to_owned());
+                    names.len() - 1
+                }
+            };
+            match payloads.iter_mut().find(|(p, _, _)| *p == payload) {
+                Some((_, _, list)) => list.push(i),
+                None => payloads.push((payload, field, vec![i])),
+            }
+        }
+    }
+    let data_fixed: u64 = if compact { 72 } else { 64 };
+    let item: u64 = if compact { 4 } else { 16 };
+    let array_item: u64 = if compact { 4 } else { 8 };
+    let table_size = 16 + BUCKETS * 16;
+    let field_table = HEADER;
+    let data_table = field_table + table_size;
+    let mut at = data_table + table_size;
+    let field_at: Vec<u64> = names
+        .iter()
+        .map(|n| {
+            let here = at;
+            at += align(40 + n.len() as u64);
+            here
+        })
+        .collect();
+    let data_at: Vec<u64> = payloads
+        .iter()
+        .map(|(p, _, _)| {
+            let here = at;
+            at += align(data_fixed + p.len() as u64);
+            here
+        })
+        .collect();
+    let array_at: Vec<u64> = payloads
+        .iter()
+        .map(|(_, _, list)| {
+            if list.len() < 2 {
+                return 0;
+            }
+            let here = at;
+            at += align(24 + array_item * (list.len() as u64 - 1));
+            here
+        })
+        .collect();
+    let entry_at: Vec<u64> = entries
+        .iter()
+        .map(|(_, fields)| {
+            let here = at;
+            at += align(64 + item * fields.len() as u64);
+            here
+        })
+        .collect();
+    let mut out = vec![0u8; at as usize];
+    let put64 = |out: &mut Vec<u8>, at: u64, v: u64| {
+        out[at as usize..at as usize + 8].copy_from_slice(&v.to_le_bytes());
+    };
+    let put32 = |out: &mut Vec<u8>, at: u64, v: u32| {
+        out[at as usize..at as usize + 4].copy_from_slice(&v.to_le_bytes());
+    };
+    let object = |out: &mut Vec<u8>, at: u64, kind: u8, flags: u8, size: u64| {
+        out[at as usize] = kind;
+        out[at as usize + 1] = flags;
+        out[at as usize + 8..at as usize + 16].copy_from_slice(&size.to_le_bytes());
+    };
+    // Header.
+    out[..8].copy_from_slice(b"LPKSHHRH");
+    put32(&mut out, 12, 4 | if compact { 16 } else { 0 });
+    put64(&mut out, 88, HEADER);
+    put64(&mut out, 96, at - HEADER);
+    put64(&mut out, 104, data_table + 16);
+    put64(&mut out, 112, BUCKETS * 16);
+    put64(&mut out, 120, field_table + 16);
+    put64(&mut out, 128, BUCKETS * 16);
+    put64(&mut out, 152, entries.len() as u64);
+    // Hash tables; fields chain through their buckets, name length modulo
+    // the bucket count.
+    object(&mut out, field_table, 5, 0, table_size);
+    object(&mut out, data_table, 4, 0, table_size);
+    let mut tails: Vec<u64> = vec![0; BUCKETS as usize];
+    for (f, name) in names.iter().enumerate() {
+        let bucket = name.len() as u64 % BUCKETS;
+        let slot = field_table + 16 + bucket * 16;
+        if tails[bucket as usize] == 0 {
+            put64(&mut out, slot, field_at[f]);
+        } else {
+            put64(&mut out, tails[bucket as usize] + 24, field_at[f]);
+        }
+        put64(&mut out, slot + 8, field_at[f]);
+        tails[bucket as usize] = field_at[f];
+        object(&mut out, field_at[f], 2, 0, 40 + name.len() as u64);
+        let start = field_at[f] as usize + 40;
+        out[start..start + name.len()].copy_from_slice(name.as_bytes());
+    }
+    // Data objects, chained per field in first-seen order.
+    let mut last_of_field: Vec<u64> = vec![0; names.len()];
+    for (d, (payload, field, list)) in payloads.iter().enumerate() {
+        let here = data_at[d];
+        let flags = if compressed.contains(&payload.as_str()) {
+            4
+        } else {
+            0
+        };
+        object(&mut out, here, 1, flags, data_fixed + payload.len() as u64);
+        if last_of_field[*field] == 0 {
+            put64(&mut out, field_at[*field] + 32, here);
+        } else {
+            put64(&mut out, last_of_field[*field] + 32, here);
+        }
+        last_of_field[*field] = here;
+        put64(&mut out, here + 40, entry_at[list[0]]);
+        put64(&mut out, here + 48, array_at[d]);
+        put64(&mut out, here + 56, list.len() as u64);
+        let start = (here + data_fixed) as usize;
+        out[start..start + payload.len()].copy_from_slice(payload.as_bytes());
+        if array_at[d] != 0 {
+            let a = array_at[d];
+            object(&mut out, a, 6, 0, 24 + array_item * (list.len() as u64 - 1));
+            for (k, e) in list[1..].iter().enumerate() {
+                let slot = a + 24 + array_item * k as u64;
+                if compact {
+                    put32(&mut out, slot, entry_at[*e] as u32);
+                } else {
+                    put64(&mut out, slot, entry_at[*e]);
+                }
+            }
+        }
+    }
+    // Entries.
+    for (e, (realtime, fields)) in entries.iter().enumerate() {
+        let here = entry_at[e];
+        object(&mut out, here, 3, 0, 64 + item * fields.len() as u64);
+        put64(&mut out, here + 16, e as u64 + 1);
+        put64(&mut out, here + 24, *realtime);
+        for (k, (name, value)) in fields.iter().enumerate() {
+            let payload = format!("{name}={value}");
+            let d = payloads
+                .iter()
+                .position(|(p, _, _)| *p == payload)
+                .expect("collected above");
+            let slot = here + 64 + item * k as u64;
+            if compact {
+                put32(&mut out, slot, data_at[d] as u32);
+            } else {
+                put64(&mut out, slot, data_at[d]);
+            }
+        }
+    }
+    out
+}

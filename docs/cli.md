@@ -23,7 +23,7 @@ Global options may come before or after the command.
 
 | Command | Does | State |
 |---|---|---|
-| `check [--area A]... [--id ID]... [--session i3\|sway\|both]` | Run checks and print findings. | works; ENV-001, APT-001 to APT-010, the package checks, LOOK-001, LOOK-003, KBD-001, SES-007, PWR-002 and DISP-002, the session checks, the resource checks, the window manager configuration checks (CFG-001, CFG-002, CFG-004, CFG-005, CFG-006, CFG-007, CFG-012, CFG-014, PWR-001 and KBD-004), the live checks CFG-015, XRES-009, DISP-003, DISP-004, BAR-004, COMP-004, PORT-002 and NOTIF-002, and BAR-001, BAR-002, BAR-003, BAR-005, DISP-001, KBD-002, KBD-003 and PWR-003 so far |
+| `check [--area A]... [--id ID]... [--session i3\|sway\|both]` | Run checks and print findings. | works; ENV-001, APT-001 to APT-010, the package checks, LOOK-001, LOOK-003, KBD-001, SES-007, PWR-002 and DISP-002, the session checks, the resource checks, the window manager configuration checks (CFG-001, CFG-002, CFG-004, CFG-005, CFG-006, CFG-007, CFG-012, CFG-014, PWR-001 and KBD-004), the live checks CFG-015, XRES-009, DISP-003, DISP-004, BAR-004, COMP-004, PORT-002 and NOTIF-002, and BAR-001, BAR-002, BAR-003, BAR-005, DISP-001, KBD-002, KBD-003 and PWR-003, and the checks that ask the real programs, CFG-011, SES-005 and LOOK-004, so far |
 | `explain <ID or topic>` | Print a check's documentation. Topics ("how do I change the bar font") are planned. | works for check ids |
 | `session [--session i3\|sway\|both] [VAR]...` | How each Regolith session is put together: its environment with the origin of every value, its autostart entries, portal backends and notification owners (see [Session](#session)). | works |
 | `keys [--session S] [KEY]...` | Effective Xresources values per session, with the file and line that set each one (see [Keys](#keys)). | works |
@@ -34,21 +34,30 @@ Global options may come before or after the command.
 | `fix [--dry-run] [--id ID]... [--yes] [--plan FILE]` | Apply file fixes and actions in the running session, or show them as a patch (see [Fixes](#fixes)). | works; the apt-source fixes, the fix for autoremove, the session fixes, the resource fixes, the window manager configuration fixes, BAR-004's fix, the bar and monitor-profile fixes, and the reload and restart-unit actions |
 | `undo [TXID]` | Undo a fix transaction, the newest applied one by default. | works |
 | `history` | List fix transactions. | works |
-| `validate [--session S]` | Run `i3 -C` and `sway -C -d` on the configuration and map every message to a file and line. | planned |
+| `validate [--session i3\|sway\|both]` | Ask `i3 -C` and `sway -C -d` about each session's root configuration and map every message to a file and line (see [Validate](#validate)). | works, for the root `/` only |
 | `live [--session i3\|sway\|both]` | What the running session (or a snapshot) reports: configuration, outputs, workspaces, bars, resources, bus, units and journal (see [Live](#live)). | works |
 | `snapshot save <DIR>` | Record every probe's answer for replay with `--snapshot` (see [Snapshots](#snapshots)). | works |
+| `compare --from SIDE --to SIDE [--from-snapshot DIR] [--to-snapshot DIR] [--area A]... [--session i3\|sway\|both] [--all]` | What changed for Regolith between two systems: two roots, two snapshots, or a root with its snapshot (see [Compare](#compare)). | works |
 | `report [--session i3\|sway\|both] [--no-redact \| --redact] [-o FILE]` | A support report for bug reports: what `regolith-diagnostic` prints, then the findings, with private data replaced; `-o` writes it as one bundle file (see [Report](#report)). | works |
+| `upgrade-check --to <CODENAME> [--lists <DIR>]` | Foretell what an Ubuntu release upgrade to CODENAME would do to Regolith: whether the upgrader offers it, what happens to the Regolith source and, from the target's package lists, to each Regolith package (see [Upgrade check](#upgrade-check)). | works |
+
+Advice that names a package manager command names apt's on a dpkg system and dnf's on an rpm system (`sudo dnf install`, `sudo dnf reinstall`, `sudo dnf remove`), with Fedora's package names (`mate-polkit` for `mate-polkit-bin`, `xorg-x11-drv-synaptics-legacy` for `xserver-xorg-input-synaptics`).
 
 `check --id` with a catalogued but not yet implemented id exits with status 4; an id that is not in the catalog exits with status 3.
+
+The APT and package checks are about dpkg and apt, the DNF checks about rpm and dnf; the package checks with an rpm counterpart (PKG-002, PKG-003, PKG-007 and PKG-008) run on both, reading rpm's database and dnf's state on an rpm system. A system keeps its packages with rpm when its os-release `ID` or `ID_LIKE` names `fedora`, and with dpkg otherwise (no os-release file included). The checks of the other package system do not run: they are listed in `skipped` with reason `needs-dpkg` (on an rpm system) or `needs-rpm` (on a dpkg system), and the text output prints one line naming them before the summary.
 
 `check --session i3` or `--session sway` runs the checks that concern that session and prints only the findings about it: a finding tagged for both sessions is printed tagged for the selected one alone, a finding tagged only for the other session is not printed, and a finding tagged for no session (one about the system as a whole) is printed. The summary line and the exit status count only the printed findings; the list of checks run (`checks` in `--json`) is unchanged. `--session both`, the default, prints every finding with all its sessions.
 
 Findings name only the Regolith sessions installed on the system, by the rule the settings checks use: the i3 session is installed when `/usr/share/xsessions/regolith-x11.desktop` exists, the sway session when `/usr/share/wayland-sessions/regolith-wayland.desktop` does. On a system with only the sway session, a finding about both sessions is tagged `sway`, so `--session i3` does not print it. A finding that a check tags with a session that is not installed, and no installed one, keeps its tag; on a system with neither session, findings keep the sessions their check gives them.
 
-The session checks look only at the Regolith sessions whose packages are installed: the X11 session (i3) when dpkg's status file has `regolith-session-flashback` installed, the Wayland session (sway) when it has `regolith-session-sway`. On a tree with neither they report nothing. Checks that read files in the home report nothing without a home.
+The session checks look only at the Regolith sessions whose packages are installed: the X11 session (i3) when the package database has `regolith-session-flashback` installed, the Wayland session (sway) when it has `regolith-session-sway`. The package database is dpkg's status file, or, on Fedora and every system whose os-release `ID` or `ID_LIKE` names `fedora`, rpm's database (`/usr/lib/sysimage/rpm/rpmdb.sqlite`, else `/var/lib/rpm/rpmdb.sqlite`, with its write-ahead log), read without running rpm. On a tree with neither they report nothing. Checks that read files in the home report nothing without a home.
 
 The live checks (CFG-015, XRES-009, DISP-003, DISP-004, BAR-004, COMP-004, PORT-002 and NOTIF-002) take their facts from the running session's answers, or from a snapshot's, and name the session the answers belong to (see [The running session](#the-running-session)). They run only for a session that is installed by the rule above (its session file exists). When there is no session data at all, because no snapshot was given and no running session was found, or the root is not `/` and no snapshot was given, each of them reports nothing and is listed as skipped: `check --json` carries `skipped`, a list of `{ "id", "reason" }` sorted by id with reason `needs-session`, and the text output prints one line naming them before the summary. A probe that did not answer `ok` makes its facts unknown, and a check whose facts are unknown reports nothing without being listed as skipped.
-The resource checks run only when dpkg's status file says `regolith-session-common` is installed (`install ok installed`); on any other tree they report nothing. Except for the look selection and workspace names, they look only at the home's resource files, so without a home they report nothing either. They resolve both sessions, then keep, by the rule above, only the installed sessions in each finding: a problem only the session that is not installed has (a line continued with `\` on an i3-only system, which only sway misreads) is not reported, and its fix is not offered.
+
+The checks that ask the real programs (CFG-011, SES-005 and LOOK-004; see [Programs the doctor starts](#programs-the-doctor-starts)) run only for the root `/` without `--snapshot`, and never for `report`. Under any other root, with `--snapshot`, or in a report, each of them reports nothing and is listed in the same `skipped` list, in id order with the live checks, with reason `needs-programs`; the text output names them on a line of their own. A skip never changes the exit status.
+
+The resource checks run only when the package database says `regolith-session-common` is installed (in dpkg's status file, `install ok installed`); on any other tree they report nothing. Except for the look selection and workspace names, they look only at the home's resource files, so without a home they report nothing either. They resolve both sessions, then keep, by the rule above, only the installed sessions in each finding: a problem only the session that is not installed has (a line continued with `\` on an i3-only system, which only sway misreads) is not reported, and its fix is not offered.
 
 The window manager configuration checks judge a session only when its package is installed, by the session checks' rule, and only when it has a root configuration (see [Window manager configuration](#window-manager-configuration)); home files count only with a home. Every finding of these checks names exactly one session: a file both sessions load, such as a file of `~/.config/regolith3/common-wm/config.d`, draws one finding per session, each naming its own session.
 ## Session
@@ -103,7 +112,7 @@ Without a `KEY` it lists every entry name of the selected sessions' resources (a
 
 How each session gets its resources:
 
-- **Load order.** The i3 session merges every file of `/etc/X11/Xresources` whose name matches `[A-Za-z0-9_-]+`, in name order, then `~/.Xresources` when it exists, then `~/.config/regolith3/Xresources` when it exists, the look's `root` and the user file again; finally every entry whose line `name:<TAB>value` matches the regular expression `wm.workspace.` has each `"` of its value turned into `'`. The sway session merges `~/.Xresources` when it is a regular file, then twice the user file, the look's `root` and the user file, each when it is a regular file; finally every key containing `wm.workspace.` gets the same quote rewrite. The user file and the look's `root` are preprocessed with `-I ~/.config/regolith3/Xresources.d`.
+- **Load order.** The i3 session merges every file of `/etc/X11/Xresources` whose name matches `[A-Za-z0-9_-]+`, in name order (on Fedora, where `/etc/X11/Xresources` is one file, that file, without the preprocessor), then `~/.Xresources` when it exists, then `~/.config/regolith3/Xresources` when it exists, the look's `root` and the user file again; finally every entry whose line `name:<TAB>value` matches the regular expression `wm.workspace.` has each `"` of its value turned into `'`. The sway session merges `~/.Xresources` when it is a regular file, then twice the user file, the look's `root` and the user file, each when it is a regular file; finally every key containing `wm.workspace.` gets the same quote rewrite. The user file and the look's `root` are preprocessed with `-I ~/.config/regolith3/Xresources.d`.
 - **Preprocessor.** Every merged file goes through the C preprocessor GCC's `cpp -fno-extended-identifiers` is (with `-P` for i3, without it for sway), started afresh for each file: comments, line splicing, `#define` with function-like macros and `#` stringification, `#undef`, conditionals, `#include` with its search order, GCC's spacing rules and predefined names (`unix` and `linux` are `1`; i3 also defines `COLOR`). A line whose first token is `#` and that is no directive is dropped; a missing include target ends the file there. Without `-P`, text that comes from a later physical line of a logical line (after a `\` or a comment spanning lines) starts a line of its own.
 - **Line grammar.** i3 reads `name: value` lines as xrdb does: a line starting with `!` (after blanks) is a comment, a line without `:` is ignored, and any name pattern is kept. sway reads them as trawld does: each line is cut at its first `:`, both halves are trimmed, keys must match `[A-Za-z0-9._-]+`, and a file whose preprocessed text is not valid UTF-8 is dropped whole. The later definition of a name wins.
 - **Look selection.** `regolith.look.path` selects the look when it names an existing directory; otherwise the default look is used: the newest folder of `/usr/share/regolith-look` by birth time (by modification time when a folder has none), or `/usr/share/regolith-look/default` when there is no folder. A directory without a `root` file means no look at all. i3 finds the setting with the X resource manager's matching and reads it as Xlib decodes it, with one pair of surrounding quotes removed; sway reads exactly `regolith.look.path`, as stored, and selects the look again in its second pass, so a look whose `root` sets `regolith.look.path` makes sway load that folder too.
@@ -197,7 +206,21 @@ Each question is a *probe*, recorded with a status: `ok`; `unavailable` when it 
 
 `report` and `snapshot save` ask every probe; the other commands ask only the ones their checks need, and never `session.environment` or `system.uname`.
 
-The one program the doctor may start is the journal reader, and only while asking live for `check`, `live`, `snapshot save` and `report`: `/usr/bin/journalctl --user --boot --output=json --no-pager --quiet --lines=200 --user-unit=regolith-compositor-picom.service`, with an environment holding only `HOME` and `XDG_RUNTIME_DIR`, standard input from `/dev/null`, killed after 10 s. A missing `journalctl`, a non-zero exit or a timeout makes the journal probe `unavailable`; the run goes on. Every other command, `fix` included, starts no program at all.
+The journal reader is started only while asking live for `check`, `live`, `snapshot save` and `report`: `/usr/bin/journalctl --user --boot --output=json --no-pager --quiet --lines=200 --user-unit=regolith-compositor-picom.service`, with an environment holding only `HOME` and `XDG_RUNTIME_DIR`, standard input from `/dev/null`, killed after 10 s. A missing `journalctl`, a non-zero exit or a timeout makes the journal probe `unavailable`; the run goes on. The only other programs the doctor starts are the five below.
+
+### Programs the doctor starts
+
+Besides the journal reader, `validate` and the checks CFG-011, SES-005 and LOOK-004 (for `check` and the window, and LOOK-004's fix commands for `fix` and the window's plan; never for `report`) start exactly these programs, in exactly these shapes, and no other:
+
+| Program | Arguments | Environment (nothing else) |
+|---|---|---|
+| `/usr/bin/i3` | `-C -V -c <root configuration>` | `HOME=<home>`, `XDG_RUNTIME_DIR=<private dir>` |
+| `/usr/bin/sway` | `-C -d -c <root configuration>` | `HOME=<home>`, `XDG_RUNTIME_DIR=<private dir>`, `WLR_BACKENDS=headless`, `WLR_RENDERER=pixman` |
+| `/usr/bin/bash` | `-n <file>` | empty |
+| `/usr/bin/dash` | `-n <file>` | empty |
+| `/usr/bin/fc-match` | one pattern, optionally preceded by `-f <format>` | `HOME=<home>`, `XDG_CACHE_HOME=<private dir>` |
+
+Without a home, `HOME` is left out. No shell is started to carry a command line (sway itself runs `sh -c -- uname -a` at startup). Standard input is `/dev/null` and the working directory is the private directory; no `LANG` or `LC_*` variable is set, so both window managers order glob matches by bytes. Each run gets a fresh private directory `/tmp/regolith-doctor-XXXXXX` with mode 0700, removed with everything in it before the command finishes; without a writable `/tmp` the command fails with status 3 and says why. A run gets at most 10 seconds, after which it is killed and reaped. The programs run only when the root is `/` and no `--snapshot` is given: both window managers resolve absolute include paths against the real filesystem, and fontconfig reads the real font configuration, so none of them can be pointed at another root.
 
 [Architecture](architecture.md#reading-the-system) describes the protocols and where i3 and sway answer differently.
 
@@ -310,7 +333,7 @@ The document:
 - **Variables.** `set $name value` and `set_from_resource $name key default`; the latter takes the session's value of the key as [Keys](#keys) computes it, or the default (taken as written, quotes included) when the session uses the default. i3 gathers the definitions of a whole file first and then replaces, matching names without case, longest name first and nearest match; a definition reaches the files read after it but not the root configuration's own lines after its include lines, a value keeps its blank runs, and `set $b $a` keeps the text `$a`. sway replaces line by line in reading order, case-sensitive, longest name first; `set $b $a` takes `$a`'s value at that point, blank runs outside quotes become one blank, and a definition reaches everything read later. An unknown `$name` stays as it is in both.
 - **Bindings.** `bindsym`, `bindcode` and `bindswitch` lines, in a mode or not. Each is shown canonically: the `mode` (`default` outside modes), the `type`, the flags sorted, the modifiers sorted under the names `Mod1` to `Mod5`, `Shift`, `Control`, `Mode_switch` and `Group1` to `Group4` (`Ctrl` is `Control`; sway's `Alt` and `Super` are `Mod1` and `Mod4`), the key (the keysym's own spelling when it is one, the number of a `bindcode`, `lid:on` and the like for a `bindswitch`) and the command with variables replaced. i3 knows the modifiers `Mod1` to `Mod5`, `Shift`, `Control`, `Ctrl`, `Mode_switch` and `Group1` to `Group4` without case; anything else in front of the key, an unknown flag included, becomes part of the keysym. i3 reads no `bindswitch`. `same_as` names the earlier binding of the same key. For i3: bindings outside modes of the same type (a key starting with `button`, without case, is a mouse binding), keysyms equal without case, the same modifiers and the same `--release`; the earlier binding keeps the key and the pair is a configuration error. For sway: the same mode, type, input device, flags among `--release`, `--border`, `--whole-window`, `--exclude-titlebar`, `--locked` and `--inhibited` (each on both bindings or on neither; any other flag, `--no-repeat` included, is ignored), modifiers and keys (keysyms without case); `--no-warn` does not count, while `--to-code` does: a binding carrying it is a different key from the same binding without it, and two `--to-code` bindings of one key are the same key; the later binding replaces the earlier one, with a warning unless it carries `--no-warn`.
 - **Bars and execs.** Every `bar {}` block is a bar; one without `id` is `bar-N`, N counting every bar block from 0 in reading order. An explicit `id` another bar already has is shared under i3; sway refuses it (a configuration error) and the later bar keeps its `bar-N`. `status_command` is kept when set. Every `exec` and `exec_always` line is kept with its command; its program is what is left after a leading `--no-startup-id`, a leading `env` with its `NAME=value` words and a leading `systemd-run --user --scope`: the base name of the first word. Two lines start the same program when their programs are equal; for the generic launchers `systemctl`, `dbus-update-activation-environment`, `sh`, `bash`, `env`, `exec`, `nohup`, `setsid` and `systemd-run`, which only start or configure other programs, the words after the program word must be equal as well.
-- **Attribution.** A file under `/usr/share/regolith` is `shipped`, one in the home `user`, the root configuration `root`, anything else `other`. Its `package` is the installed package whose `.list` file names it, with diversions and the dpkg path filters applied; `null` when none does (the file still counts) and for the root configuration.
+- **Attribution.** A file under `/usr/share/regolith` is `shipped`, one in the home `user`, the root configuration `root`, anything else `other`. Its `package` is the installed package whose file list names it (dpkg's `.list` file with diversions and the dpkg path filters applied, or the files rpm's database records); `null` when none does (the file still counts) and for the root configuration.
 
 `config --json` prints one document:
 
@@ -359,7 +382,7 @@ regolith-doctor [GLOBAL OPTIONS] report [--session i3|sway|both] [--no-redact | 
 
 `report` prints what `regolith-diagnostic` prints, section by section and in its order, then the findings, built from the doctor's own models rather than from running programs. It starts nothing but the journal call (live only) and writes nothing but the `-o` bundle.
 
-- Sessions: `--session` when given; otherwise `XDG_SESSION_TYPE` from the `session.environment` probe, live or recorded (`wayland` reports sway, `x11` i3); otherwise every session whose session file exists; otherwise i3. Sway comes before i3 wherever both appear. The findings are those `check --session` prints for the reported sessions.
+- Sessions: `--session` when given; otherwise `XDG_SESSION_TYPE` from the `session.environment` probe, live or recorded (`wayland` reports sway, `x11` i3); otherwise every session whose session file exists; otherwise i3. Sway comes before i3 wherever both appear. The findings are those `check --session` prints for the reported sessions, except that the checks that ask the real programs are listed as skipped (`needs-programs`).
 - Without `-o`, the text report goes to standard output, or the JSON report with `--json`. With `-o FILE`, the bundle is written and standard output gets `wrote FILE`, or with `--json` one line `{"schema_version":1,"bundle":"FILE","size":N,"sha256":"..."}`, `FILE` as given.
 - The time shown is the current time live, the snapshot's `recorded_at` under `--snapshot`, and unknown otherwise (also for a snapshot without `recorded_at`).
 
@@ -373,7 +396,7 @@ regolith-doctor [GLOBAL OPTIONS] report [--session i3|sway|both] [--no-redact | 
 | System Info | `--- System Info`, then `uname -snrvm`'s line from `system.uname`, or `--- [kernel identity <status>]` | `system` |
 | lsb-release | Dump of `/etc/lsb-release` | `lsb_release` |
 | Distribution | `--- Distribution`, `Name:`, `Version:`, `Codename:`, `ID:`, `ID-like:` from the first readable of `/etc/os-release` and `/usr/lib/os-release` (an empty value counts as unset), then a dump of that file | `distribution` |
-| Regolith packages | `--- Regolith packages`, `dpkg:`, then `name[:arch] version[ (state)]` for each listed package of the dpkg database matching `*regolith*`, `i3xrocks*`, `i3-next-workspace`, `ilia`, `remontoire`, `trawl*`, `libtrawl*` or `xrescat`, by name then architecture; `[no Regolith packages installed]`; `[no dpkg database]` instead of `dpkg:` | `packages` |
+| Regolith packages | `--- Regolith packages`, `dpkg:` (`rpm:` on an rpm system, see [Commands](#commands)), then `name[:arch] version[ (state)]` for each listed package of the package database matching `*regolith*`, `i3xrocks*`, `i3-next-workspace`, `ilia`, `remontoire`, `trawl*`, `libtrawl*` or `xrescat`, by name then architecture; `[no Regolith packages installed]`; `[no dpkg database]` (`[no rpm database]`) instead of `dpkg:` (`rpm:`); an rpm package's version is `[epoch:]version-release` | `packages` |
 | Regolith package sources | `--- Regolith package sources`, then `--- <path>:` and the lines but blank and comment lines of each source file that names Regolith before a `#` or `;`; or `--- [no Regolith package sources found]` | `sources` |
 | Xresources | `--- Xresources`, dumps of `~/.Xresources`, `~/.config/regolith3/Xresources` and `~/.cache/regolith3/Xresources-generated` (or `--- [no home]`), then each reported session's loaded resources (`trawl.resources` for sway, `x11.resources` for i3), `--- [no loaded resources]` or `--- [loaded resources <status>]` | `xresources` |
 | sway, i3 | For each reported session: `--- sway` or `--- i3`, `installed: <package> <version>` (the package whose file list has `/usr/bin/sway` or `/usr/bin/i3`) or `installed: not installed`, `running: <version>` or `running: not running`, dumps of `/etc/regolith/<wm>/config` and `~/.config/regolith3/<wm>/config` (or `--- [no home]`), and a listing of `/usr/share/regolith/<wm>/config.d` | `wm` |
@@ -399,7 +422,7 @@ A dump of a path is `--- <path>:` and the file, with a final newline added when 
 ```
 
 - `generated_at` is the time shown, or `null`. `source` is `live`, `snapshot`, or `null` without session data. `redactions` counts the distinct values replaced per kind, all zeros with `--no-redact`. `findings` is the `check --json` document.
-- A dump is `{ "path", "state", "text" }`, `state` one of `ok`, `missing`, `unreadable`, `not-text`, `too-large`, and `text` the contents when `ok`. `session` is `{ "xdg_session_type", "desktop_session", "installed" }`; `system` is `system.uname`'s data or `null`; `distribution` is `{ "name", "version", "codename", "id", "id_like", "file" }`; `packages` is `{ "dpkg" }`, a list of `{ "name", "arch", "version", "state" }` or `null`; `sources` lists `{ "path", "lines" }`; `xresources` is `{ "files", "loaded" }`, `loaded` keyed by session with `{ "probe", "status", "text" }`; `wm` is keyed by session with `{ "installed", "running", "config", "user_config", "partials" }`, `installed` `{ "package", "version" }` or `null`, `user_config` `null` without a home, `partials` a list of `{ "name", "mode", "owner", "group", "size", "mtime", "target" }` or `null`; `i3xrocks` lists the paths or is `null`; `dconf` is keyed by session, each schema mapping key to printed value, or `null` when not installed.
+- A dump is `{ "path", "state", "text" }`, `state` one of `ok`, `missing`, `unreadable`, `not-text`, `too-large`, and `text` the contents when `ok`. `session` is `{ "xdg_session_type", "desktop_session", "installed" }`; `system` is `system.uname`'s data or `null`; `distribution` is `{ "name", "version", "codename", "id", "id_like", "file" }`; `packages` is `{ "dpkg" }`, a list of `{ "name", "arch", "version", "state" }` or `null`, and on an rpm system `{ "dpkg": null, "rpm" }` with `rpm` in the same form; `sources` lists `{ "path", "lines" }`; `xresources` is `{ "files", "loaded" }`, `loaded` keyed by session with `{ "probe", "status", "text" }`; `wm` is keyed by session with `{ "installed", "running", "config", "user_config", "partials" }`, `installed` `{ "package", "version" }` or `null`, `user_config` `null` without a home, `partials` a list of `{ "name", "mode", "owner", "group", "size", "mtime", "target" }` or `null`; `i3xrocks` lists the paths or is `null`; `dconf` is keyed by session, each schema mapping key to printed value, or `null` when not installed.
 
 ### Redaction
 
@@ -423,6 +446,229 @@ E-mail and MAC numbers follow the sorted distinct values, user and home numbers 
 - `snapshot.json` is the replayed document under `--snapshot`, the recording taken during the run when live (as `snapshot save` would write it), and otherwise `{ "schema_version": 1, "session": null, "socket": null, "recorded_at": null, "probes": {} }`. Journal entries keep only `_SYSTEMD_USER_UNIT`, `UNIT`, `PRIORITY`, `MESSAGE` and `__REALTIME_TIMESTAMP`. It loads with `--snapshot`; a `--no-redact` bundle replays to the findings the report shows.
 
 `report` exits with 0 whenever the report was printed or the bundle written, whatever the findings, and with 3 for a usage error (an `-o` refusal included), an unreadable or invalid snapshot, or a write error.
+
+## Compare
+
+`compare --from SIDE --to SIDE [--from-snapshot DIR] [--to-snapshot DIR] [--area AREA]... [--session i3|sway|both] [--all]` sets two systems side by side and lists, area by area, what changed for Regolith from the "before" side (`--from`) to the "after" side (`--to`). It reads and never writes: no state directory, no transaction recovery. The global `--home`, `--json` and `--no-color` apply; `--root` and `--snapshot` do not and are usage errors with `compare`.
+
+**Sides.** Each side is a directory:
+
+- A directory that directly holds a regular file `snapshot.json` is a *snapshot side*: probe answers only, read by the rules of `--snapshot` (see [Snapshots](#snapshots)), and no files. A symlink named `snapshot.json` is not a regular file, so its directory is a root side.
+- Any other directory is a *root side*, whose files are read as `--root` reads them: links resolve inside it and nothing outside it is read. `--from-snapshot DIR` and `--to-snapshot DIR` attach a recording to a root side, as `--snapshot` does for the other commands; given for a snapshot side they are a usage error. A root side `/` without a recording asks the running session (see [The running session](#the-running-session)); when both sides are `/` it is asked once. Any other root side without a recording has no session data.
+- A side that is missing or not a directory, a `snapshot.json` the replay rules refuse, and an unknown `--area` are usage errors; a model the doctor cannot read on a side makes that side unreadable (exit 3 as well). `--user` is not supported by `compare` and exits 4. The same directory on both sides compares equal.
+
+**The home.** `--home DIR` names the home inside both root sides; without it, when a root side is `/`, the home is `$HOME`'s path, for both. The home is used only when it is a directory in every root side; otherwise neither side has one (so a backup without `/home` does not turn every user setting into a removal) and `skipped` holds `{ "area": null, "reason": "no-home" }`. When no home was given or derived there is no such entry.
+
+**Sessions.** The i3 and sway sessions are compared, except a session installed on one side only (by its session file, the rule of [Commands](#commands)): it gives one `system` change and nothing in `keys`, `settings` and `session`. `--session i3` or `--session sway` shows only the changes about that session or about none; a finding's change carries `session` `null` but is about the sessions the finding names on either side, and `summary.findings.persisting` counts with the same filter. `both` is the default.
+
+**Areas.** In this order:
+
+| Area | Compares | Needs | Without `--all` |
+|---|---|---|---|
+| `system` | `distribution` (os-release `ID` and `VERSION_ID`, `"ubuntu 26.04"`, or `ID` alone without `VERSION_ID`), `codename` (`VERSION_CODENAME`), `regolith` (the series of `/etc/regolith/version`, as APT-004 reads it: `"3.5"`), one `session` per installed session | two roots | everything |
+| `packages` | the installed set of dpkg's status file, with apt's `extended_states` | two roots | Regolith packages (PKG-001's version rule) on either side, every name an installed Regolith package lists in `Depends` or `Pre-Depends` (any alternative), and installed packages that provide one of those names; names match across architectures |
+| `sources` | the entries of the live apt source files | two roots | entries on a Regolith archive host (APT-001's host rule) |
+| `keys` | effective resources per session, as `keys` resolves them | two roots | everything |
+| `settings` | effective GSettings per session, for every key of every schema with a fixed path, as `settings` resolves them | two roots | rows whose origin is not the schema default on either side, and every key of an `org.regolith` schema |
+| `session` | per session: environment, autostart, portals, notification owners, desktops, as `session` works them out | two roots | everything |
+| `findings` | the findings of the whole check registry, run as `check` runs it for the side | two roots | everything |
+| `live` | the running session as `live` shows it | session data on both sides | everything |
+
+With no `--area` every area is compared; `--area` (repeatable) limits the comparison to the areas named. An area whose needs are not met is listed in `skipped` as `{ "area", "reason" }`, with `needs-root` or `needs-session`, and has no changes. `packages` and `sources` read dpkg's and apt's files: a Fedora side has neither, so they find no package and no source there (rpm packages and dnf repositories are not compared yet).
+
+**Changes.** Each change is `{ "area", "kind", "key", "session", "before", "after" }`; `session` is `"i3"` or `"sway"` for a per-session change and `null` otherwise, and `before`/`after` are `null` on the side that has nothing. Line numbers never take part in any identity or value.
+
+- `system`: kinds `added`, `removed`, `changed`; the values are the strings (the session name for `session`), `null` where there is none.
+- `packages`: a package is identified by name and architecture, `all` counting as the side's native architecture (the `Architecture:` of the installed `dpkg`), and keyed by its bare name when the architecture is the native one of every side that has the package, or `name:arch` otherwise. Installed means the states PKG-001 counts (`config-files` is not installed). Of two status stanzas for one package the first counts; of two `extended_states` stanzas the last. Kinds: `added` and `removed` (the version, or `null`); `upgraded` and `downgraded` (the two versions, in dpkg's order; versions that compare equal are no change, a version dpkg's order refuses compares byte by byte, and a stanza without `Version` never makes a version change); `state` (the last word of `Status:`); `hold` (the `hold` selection; booleans); `auto` (`Auto-Installed: 1` in `extended_states`, a missing file or stanza meaning manual; booleans). A package can have several of these at once.
+- `sources`: an entry is one `(type, URI, suite)` of the expansion apt makes of a one-line entry or of each `Types` × `URIs` × `Suites` of a deb822 stanza; a URI counts as if it ended with `/`. The key is `"<type> <uri> <suite>"`. Only `/etc/apt/sources.list` and the valid `*.list` and `*.sources` names of `sources.list.d` count; the copies upgrades leave are not sources. An entry is `enabled`, or `disabled` when `Enabled:` is false or it is commented out. Its value object holds `components` and `architectures` (sorted sets), `signed_by` (the sorted set of keyrings and fingerprints, empty for none or for an empty field, or an inline key's text with each line's blanks trimmed) and `trusted`, `allow_insecure` and `allow_weak` (`true` or `false` in apt's spellings, `null` when absent). Of several entries with one identity the earliest enabled one in apt's file order counts, or the earliest. Kinds: `added` and `removed` (an object with `state` and the value object's members), `enabled` and `disabled` (booleans), `components` (the two sets) and `options` (objects with only the members among `architectures`, `signed_by`, `trusted`, `allow_insecure` and `allow_weak` that differ). Writing the same entries in the other format, in other files, split or merged, with other comments or with or without the final `/` is no change; a moved suite is one `removed` and one `added`.
+- `keys`: per key and session, for every key either side lists; a key a side does not list is unset there, with no readers. Kinds: `value` (the two values, `null` for unset); `origin` (same value, but another supplying entry or file; values `{ "entry", "path" }`); `readers` (the sets of `{ "path", "variable", "default" }`); `look` (key `look`: the look's `{ "folder", "source" }`).
+- `settings`: per schema, path, key and session, keyed `SCHEMA:PATH:KEY`. Kinds: `added` and `removed` (the value text, for a schema installed or removed); `value` (the two value texts); `origin` (same value, another origin kind, file, desktop or lock; the origins as `settings --json` gives them, without the line).
+- `session`, per compared session whose model exists on both sides (installed by its session package, as `session` lists them, not by its session file); kinds in order `added`, `removed`, `started`, `value`, `origin`: `env.<scope>.<VAR>` with scope `session` or `window_manager`, kind `value` (the value, `null` when unset, `true` when unknown) or `origin` (same value, another list of `{ "layer", "path" }`); `autostart.<id>`, kinds `added`, `removed`, `started` (`"started"` or the reason it does not start) and `origin` (same outcome, another winning file; the paths); `portal.<Interface>`, kind `value` (the backend, `null` for none); `notifications.<program>`, kinds `added` and `removed` (the program's name, or `null`); `desktops`, kind `value` (the lists).
+- `findings`: a finding is identified by its check and the multiset of its evidence `(path, package, probe, note)`, never its line, message or fix text. Findings with one identity pair in the order of their first evidence lines; unpaired ones are `new` or `resolved` (values `{ "severity", "sessions", "message" }`), and pairs whose severity or sessions differ are `changed` (values `{ "severity", "sessions" }`). The key is the check id; pairs that agree are counted in `summary.findings.persisting`. A check skipped or failed on one side, or on both, takes no part and is listed in `skipped` as `{ "area": "findings", "check", "reason" }`, with the reason `check` gives for skipping it (`needs-session`) or `failed`.
+- `live`, kinds in order `added`, `removed`, `changed`, `value`: `wm.session` (kind `value`, the window managers; when they differ there is no `wm.version` change), `wm.version` (kind `value`, the `human_readable` texts), `output.<name>` and `bar.<id>` (kinds `added`, `removed` with the item as `live` shows it, and `changed` with only the differing members among `active`, `primary`, `rect`, `make`, `model`, `serial`, or `mode`, `position`, `tray_outputs`, `status_command`), `resource.<name>` and `environment.<VAR>` (kinds `added`, `removed`, `value`, with the values), and `unit.<name>` (kind `changed`, the differing members among `active_state`, `sub_state`, `result`). Workspaces, the journal, bus owners and whether the configuration matches the disk take no part. Items whose probe did not answer `ok` on at least one side are unknown: no change, and `skipped` holds `{ "area": "live", "probe", "reason": "probe-not-ok" }`.
+
+`compare --json` prints:
+
+```json
+{
+  "schema_version": 1,
+  "from": { "root": "/mnt/backup", "snapshot": null, "home": "/home/user", "session": null },
+  "to": { "root": "/", "snapshot": null, "home": "/home/user", "session": "sway" },
+  "areas": ["system", "packages", "sources", "keys", "settings", "session", "findings"],
+  "skipped": [{ "area": "live", "reason": "needs-session" }],
+  "changes": [
+    { "area": "sources", "kind": "disabled", "key": "deb-src https://archive.regolith-desktop.com/ubuntu/unstable/ noble", "session": null, "before": true, "after": false }
+  ],
+  "summary": { "sources": { "disabled": 1 }, "findings": { "persisting": 12 } }
+}
+```
+
+- `from` and `to`: `root` and `snapshot` are the side's paths as given, made absolute without resolving links (`null` when the side has none); `home` is the home inside the root, `null` when there is none; `session` is the window manager the side's session data comes from, or `null`.
+- `areas` lists the areas compared, in area order.
+- `skipped` is ordered by area (`null` first, then area order), then by its other members in byte order.
+- `changes` is ordered by area, then `key` in byte order, then `session` (`null`, `i3`, `sway`), then the kind's place in the area's kinds as listed above, then the JSON text of `before` and of `after`.
+- `summary` counts the changes per area and kind, in those orders; `findings` also has `persisting` whenever the findings area was compared.
+- The same inputs give the same bytes, in JSON and in text.
+
+The text form prints one line per side, then each area compared with one line per change (`kind key [session]: before -> after`), the skipped items, and one summary line.
+
+## Upgrade check
+
+`upgrade-check --to <CODENAME> [--lists <DIR>]` foretells, before an Ubuntu release upgrade, what it would do to Regolith on the system at `--root`. It reads files only: it writes nothing and starts no program (not apt, dpkg, `do-release-upgrade`, python or `lsb_release`). `--json`, `--root` and `--no-color` apply; `--home` is accepted and changes nothing; `--snapshot` is a usage error, and `--user` exits with status 4 (only this command refuses it; the others accept it).
+
+**Inputs.**
+
+- The running release is `ID`, `VERSION_CODENAME` (else `UBUNTU_CODENAME`) and `VERSION_ID` (else `null`) of the root's os-release (`/etc/os-release`, else `/usr/lib/os-release`), as the apt checks read it. Only Ubuntu (`ID=ubuntu`) is supported: another system, a derivative, a missing os-release or one without a codename is a usage error.
+- `--to` must be a codename of `data/releases.toml`, and not the running one; otherwise it is a usage error.
+- `--lists <DIR>` is a directory on the machine the doctor runs on, not in the root. Every regular file directly in it whose name ends in `_Packages` is read as an uncompressed `Packages` list, in byte order of the names, and all of them make one pool whatever suite or component they belong to; everything else is skipped, compressed lists and symbolic links included. These are the names apt gives its lists, so `apt-get update -o Dir::State::Lists=<DIR>` against the target's sources fills such a directory. Only stanzas with a `Package` field, a valid version and an `Architecture` that is the native one (the installed `dpkg` package's) or `all` count. A `DIR` that is missing, not a directory or without a `_Packages` file is a usage error. Without `--lists` the route and source verdicts are made and no package verdict is.
+
+**The route.** `data/releases.toml` holds the four upgrade indexes Ubuntu publishes (`meta-release`, `meta-release-lts`, `meta-release-development`, `meta-release-lts-development`, as of the date in its header), each row with its codename, version and supported flag, and the LTS codenames. The Prompt setting is read as the release upgrader reads it: `/etc/update-manager/release-upgrades`, then every `/etc/update-manager/release-upgrades.d/*.cfg` whose name does not begin with a dot, in byte order of names. Each is an INI file: only exactly `[DEFAULT]` opens the default section, key and value are parted at the first `=` or `:`, an indented key line counts, an inline `#` is part of the value, and lines starting with `#` or `;` are comments. A `Prompt` key (any letter case) of the `[DEFAULT]` section sets it and the last assignment wins (a file that sets it twice or holds a line that does not parse is not supported); `never` and `no` mean never, `lts` means lts, any other value normal (any letter case), and normal when nothing sets it. The Prompt picks the index (`lts` on an LTS release, `normal` otherwise, nothing for never; development mode, the upgrader's `-d`, takes the `-development` variant), and the upgrader offers the first row after the running codename whose supported flag is set, or in development mode the first row after it; a running codename absent from the index gets nothing. From the offers under the root's Prompt and under a normal Prompt, each without and with development mode:
+
+| Kind | Severity | When |
+|---|---|---|
+| (none) | | `--to` is the plain offer under the root's Prompt. |
+| `prompt` | warning | A normal Prompt or development mode reaches `--to`, but neither offer under the root's Prompt is `--to`. |
+| `development-only` | warning | A normal Prompt or development mode reaches `--to`, but neither plain offer (root's Prompt, normal Prompt) is `--to`. |
+| `release-path` | error | Nothing reaches `--to`; `offered` gives what a normal Prompt offers without and with development mode. |
+
+Route verdicts cite the file and line of the Prompt assignment that prevailed, or nothing when none did.
+
+**The Regolith source.** The enabled `deb` entries the apt checks read as Regolith's (a one-line entry apt rejects as malformed takes no part; Launchpad PPA entries count as retired endpoints, and an entry on the current host without the `/<family>/<channel>` layout gets no source verdict):
+
+| Kind | Severity | When |
+|---|---|---|
+| `no-suite` | error | For an entry on `archive.regolith-desktop.com` with the `/<family>/<channel>` layout, once per channel and component: `data/archive.toml` has no `--to` in `[suites.ubuntu.<channel>]` (the ubuntu table, whatever the family), or the component is neither `main` nor a series it lists for `--to`. Evidence: the entry's line, or the stanza's `Suites:` line. |
+| `source-disabled` | warning | Once per entry of those and on retired Regolith endpoints (see APT-002). `how` is `renamed` for a one-line entry with an option other than `arch` and `trusted`, names compared exactly (`ARCH=`, `arch+=` and `arch-=` are other options; python-apt calls the entry invalid, so the upgrader renames the file to `<name>.disabled` and comments its lines out), else `enabled-no` (the upgrader converts a one-line entry to deb822, then adds `Enabled: no`, keeping the suite). Evidence: the entry's line, or the stanza's first field. |
+
+**The packages.** The subjects are the installed Regolith packages, as PKG-001 tells them. A package's offered version is the newest counted one of its name, by Debian version order (a tie goes to the stanza read first: by byte order of file names, then by position in the file). The verdicts judge one view of the upgraded system, fixed before any of them: every installed package (native or `all`) at its offered version when that is newer and the package is not held (`Status:` starting with `hold`), at its installed version otherwise; any package that is not installed may be installed at its offered version. Installed packages of a foreign architecture are never subjects, are not in the view and satisfy nothing. A `Pre-Depends` or `Depends` group is *satisfiable* when one of its alternatives is met, by name or through `Provides` with PKG-003's relation rules, by a package of the view or by an offered package that is not installed; it is *satisfied now* when an installed package at its installed version meets it. Architecture qualifiers (`:any`, `:native`, `:<arch>`) are ignored; an unversioned `Provides` meets only an unversioned alternative, `name (= version)` a versioned one when that version does; a package provides what its view version declares. Each package is judged once against that view; no verdict changes it.
+
+| Kind | Severity | When |
+|---|---|---|
+| `held` | warning | The package is held and a newer version is offered. |
+| `no-candidate` | warning | No counted stanza has the name; `replaced_by` is the replacement `data/packages.toml` names for it, or `null`. |
+| `kept-back` | warning | A newer version is offered, the package is not held, and the new version cannot be installed in the view: `reason` `unavailable` names the first alternative of its first group (`Pre-Depends` before `Depends`) that is not satisfiable; else `conflict` names the first package of the view, by name, that the new version's `Conflicts` or `Breaks` matches or whose own match it (as PKG-005 matches them), with the matching alternative as written as `relation`. |
+| `breaks` | error | The package stays at its installed version (nothing newer, held or kept back) and a group of its installed version is satisfied now but not satisfiable; the dependency is the group's first alternative. One per such group; groups with the same first name count once. The real upgrade keeps that dependency back or removes the package; the message also names the installed packages that have a group only this package satisfies now, which a removal takes along. |
+| `obsolete-dependency` | warning | In the version the package ends with (the offered one when it upgrades, else the installed one), a group that has satisfiers in the view, all of them installed packages no list offers; the dependency is the first of them, in alternative order and then by name. A group without any satisfier gives none. One per package and dependency name. |
+| `stays` | info | The offered version is not newer than the installed one, so the old release's build remains. |
+
+A package that is not a Regolith package is never a subject, and an upgrade whose new dependencies the view satisfies and the distribution's own kept-back packages give no verdict. A held package with nothing newer offered gets `stays`, not `held`.
+
+**The document.** `--json` prints:
+
+```json
+{
+  "schema_version": 1,
+  "root": "/abs",
+  "from": { "codename": "resolute", "version": "26.04", "lts": true, "prompt": "lts", "regolith": "3.5" },
+  "to": { "codename": "stonking", "version": "26.10", "lts": false },
+  "upgrader": { "offers": null, "offers_devel": null },
+  "lists": { "directory": "DIR", "files": ["<name>_Packages"], "stanzas": 2178 },
+  "findings": [
+    {
+      "kind": "breaks", "severity": "error",
+      "package": "regolith-control-center", "installed": "1.50.5-2-1regolith-resolute", "candidate": "1.50.5-2-1regolith-resolute",
+      "dependency": { "name": "gnome-control-center-data", "relation": "gnome-control-center-data (<< 1:51)", "installed": "1:50.3-0ubuntu0.2", "offered": "1:51.0-1ubuntu1" },
+      "reason": null, "replaced_by": null, "how": null, "offered": null,
+      "evidence": [ { "path": "/var/lib/dpkg/status", "line": 12345, "note": "installed 1.50.5-2-1regolith-resolute" } ],
+      "message": "…"
+    }
+  ],
+  "summary": { "error": 1, "warning": 0, "info": 0 }
+}
+```
+
+- `from.version` is `VERSION_ID`, `from.lts` and `to.lts` the table's LTS mark, `from.prompt` the resolved Prompt (`lts`, `normal` or `never`), `from.regolith` the series of `REGOLITH_VERSION` in `/etc/regolith/version` (as APT-004 reads it) or `null`, `to.version` the table's version without point release and `LTS`. `upgrader` holds the offers under the root's Prompt, without and with development mode.
+- `lists` is `null` without `--lists`; otherwise the directory as given (a relative path stays relative), the list files' names in the order read, and the number of stanzas counted.
+- Every finding has all the members shown. `package`, `installed` and `candidate` (the offered version) are `null` for the route and source kinds. `dependency` (`relation` is the alternative as written, the versions are the name's installed and offered ones) is set for `kept-back`, `breaks` and `obsolete-dependency`; `reason` only for `kept-back`, `replaced_by` only for `no-candidate`, `how` only for `source-disabled`, `offered` (`{ "normal", "devel" }`) only for `release-path`; unused members are `null`. A package verdict's evidence is the package's `Package:` line in the status file (note `installed <version>`), then, when the package has an offered version, the list file's name and that stanza's `Package:` line (note `offered <version>`). Route evidence notes `Prompt=<value>`, `no-suite` evidence `<channel> <target> <component>`, `source-disabled` evidence its `how`.
+- Findings are ordered by kind (in the order of the tables above: `release-path`, `prompt`, `development-only`, `no-suite`, `source-disabled`, `held`, `no-candidate`, `kept-back`, `breaks`, `obsolete-dependency`, `stays`), then by package (`null` first, then byte order), dependency name, the first evidence path and line, and message. The same inputs give byte-identical output.
+
+The text form prints one line per finding (`<severity> <kind> [<package>]: <message>`) in that order, then a summary line.
+
+The exit status is 0 without warnings or errors, 1 with warnings only, 2 with an error, 3 for a usage error or an input that cannot be read, and 4 for `--user`. `--snapshot` (3) is refused before `--user` (4), and both before any input is looked at (the root, os-release, `--to`, the status file, the lists); an unreadable input never prints a partial document.
+
+## Validate
+
+`validate [--session i3|sway|both]` asks the window managers' own configuration checkers (`i3 -C -V` and `sway -C -d`, see [Programs the doctor starts](#programs-the-doctor-starts)) about each selected, installed session's root configuration, as the user with the user's home, and maps every message to the file and line it concerns. Sessions are selected and judged installed as for `check`. Nothing is written but the private directories.
+
+Each session comes out with one status:
+
+- `checked`: the checker ran and its messages were read;
+- `not-run`: the session is not installed, or an include line of its configuration (the `config` model's files) has an argument containing `$(` or a backquote, which both window managers would run as a command; then the reason is `runs-commands` with that include line;
+- `unavailable`: `/usr/bin/i3` or `/usr/bin/sway` is not an executable regular file;
+- `timeout`: the checker ran longer than 10 seconds;
+- `no-config`: the session has no root configuration.
+
+The first that applies wins, in this order: not installed, no root configuration, `unavailable`, `runs-commands`. A checker that is in place but fails, whether it cannot start or exits at once, still leaves its session `checked`.
+
+### Messages
+
+Only these entries of the checkers' output are messages; everything else (i3's `Including config file` and `Skipping` lines and its `Error(s) loading config!`, sway's debug lines and its `Loading config from` lines) is noise. The exit statuses of the checkers decide nothing.
+
+| kind | i3 | sway | severity |
+|---|---|---|---|
+| `parse-error` | `CONFIG: Expected one of these tokens`, with `(in file P)` and the `Line N:` context | `Error on line N` | error |
+| `duplicate` | `Duplicate keybinding in config file` | | error |
+| `overwrite` | | `Overwriting binding` | warning |
+| `directory` | `including config file P: Is a directory` | `P is a directory not a config file` | warning |
+| `unreadable` | `including config file P: Permission denied` | `Unable to open P for reading` | warning |
+| `variable` | `Malformed variable assignment`, `Failed to parse resource specification` | (a `parse-error`) | warning |
+| `bar-id` | | `Error on line` with `Id 'X' already defined for another bar` | warning |
+
+A message printed again collapses into the first: i3 prints a duplicate binding once for every later file it parses.
+
+### Attribution
+
+Every message gets a `path` and a `line`, the file and the first physical line of the construct it concerns, or `null` where the doctor cannot tell; `wm_line` is the number the program printed.
+
+- Parse errors name their file. i3 counts logical lines (a trailing `\` joins a line with the next one, except on a comment; a carriage return before a newline counts one more line); sway numbers a continued line by its last physical line. Either way the doctor names the first physical line.
+- Duplicates and overwrites are matched against the configuration as the checkers judged it, with every resource at its default. An i3 duplicate names no file: it is the default-mode binding with `same_as` whose modifiers make the printed state mask, whose key is the printed keysym (case aside) and whose command, expanded with the resource defaults, is the printed command. A sway overwrite is the binding with `same_as` whose key and expanded command are the new ones and whose earlier binding has the old command. The earlier binding is `related`. Without exactly one such binding, `path` and `line` are `null`.
+- An i3 variable message names no file either: it belongs to the file of the last `Including config file` line before it (the root configuration before any), and the n-th such message of a file is the n-th `set` or `set_from_resource` line of that file that i3 rejects.
+- For `directory` and `unreadable`, `path` is where the include led, `line` is `null`, and the include line is `related`.
+- A sway `bar-id` is the `id` line inside the bar block.
+
+A message whose `path` and `line` are the first evidence of a CFG-001, CFG-004, CFG-007 or CFG-014 finding for the same session gets that check's id as `reported_by` (`directory` and `unreadable` compare the path alone). A message whose line, or one of its `related` lines, uses a `set_from_resource` variable whose value for the session differs from its default gets `resource_defaults: true`: neither checker reads the user's resources, so it judged the line with the default. CFG-011 reports the messages with neither.
+
+### Output
+
+The text form prints one block per session: a line with the session and its status, then one line per message, `path:line: severity: text`, with `text` the program's message without its timestamp or log prefix (the place is left out where it is unknown).
+
+`validate --json` prints:
+
+```json
+{
+  "schema_version": 1,
+  "sessions": {
+    "i3": {
+      "installed": true,
+      "root": "/etc/regolith/i3/config",
+      "program": "/usr/bin/i3",
+      "status": "checked",
+      "reason": null,
+      "exit_status": 1,
+      "files": ["/etc/regolith/i3/config", "/usr/share/regolith/i3/config.d/10_bindings"],
+      "messages": [
+        {
+          "kind": "duplicate",
+          "severity": "error",
+          "text": "Duplicate keybinding in config file: state mask 0x40 with keysym Return, command \"exec foot\"",
+          "path": "/home/user/.config/regolith3/i3/config.d/90_mine",
+          "line": 3,
+          "wm_line": null,
+          "related": [{ "path": "/usr/share/regolith/i3/config.d/10_bindings", "line": 12 }],
+          "reported_by": "CFG-001",
+          "resource_defaults": false
+        }
+      ]
+    }
+  }
+}
+```
+
+- `sessions` holds the selected sessions, `i3` first. `root` is `null` without a root configuration; `program` is the checker's path; `reason` is `{ "kind": "runs-commands", "path", "line" }` or `null`; `exit_status` is the checker's, or `null` when it did not run or was killed.
+- `files` lists the files the checker read, in order: the root configuration, then the files of i3's `Including config file` lines, or the files of sway's `Loading config from` lines.
+- `messages` are in the program's order, repeats collapsed.
+
+Exit status: 0 when every selected installed session is `checked` and no message is a warning or an error; 1 for warnings only, or when an installed session is `not-run`, `unavailable`, `timeout` or `no-config`; 2 for at least one error message; 3 for a usage error, a root other than `/`, `--snapshot`, or no writable `/tmp`.
 
 ## Fixes
 
@@ -499,7 +745,11 @@ XRES-009 and NOTIF-002 have command items of the same kind, with an `undo_comman
 
 `settings` exits with 0, or with 3 for a usage error (unknown schema or key, missing or malformed path). `bar` and `keyboard` exit with 0, or with 3 for a usage error; a layout or variant `keyboard` cannot find is not one.
 
-`live` exits with 0, or with 3 for a usage error. `snapshot save` exits with 0, with no session as well, or with 3 when `DIR` is refused, with a root other than `/`, or with `--snapshot`. Any command given an unreadable or invalid snapshot exits with 3. Skipped live checks do not change the status of `check`. `report` exits with 0, or with 3 for a usage error or a write error (see [Report](#report)). The planned commands `config` and `validate` exit with 4; `keys` works; the planned `--user` option is accepted without effect.
+`compare` exits with 0 when it finds no change, with 1 when it finds at least one, and with 3 for a usage error or a side that cannot be read; skipped areas and persisting findings do not count. `compare --user` exits with 4.
+
+`upgrade-check` exits with 0, 1 or 2 by the most severe verdict, as `check` does, with 3 for a usage error or an input that cannot be read, and with 4 for `--user` (see [Upgrade check](#upgrade-check)).
+
+`live` exits with 0, or with 3 for a usage error. `snapshot save` exits with 0, with no session as well, or with 3 when `DIR` is refused, with a root other than `/`, or with `--snapshot`. Any command given an unreadable or invalid snapshot exits with 3. Skipped live checks, and checks skipped with `needs-programs`, do not change the status of `check`. A check that needs the real programs fails to run (status 3) when `/tmp` has no room for its private directory. `validate` has statuses of its own (see [Validate](#validate)). `report` exits with 0, or with 3 for a usage error or a write error (see [Report](#report)). The planned `--user` option is accepted without effect.
 
 The fix commands use these statuses:
 
@@ -537,7 +787,7 @@ The fix commands use these statuses:
 - `findings` are sorted by id, then most severe first, then by the first evidence path and line, then by message.
 - Evidence fields that are unknown are left out. Paths are as seen inside the root.
 - `failures` (a list of `{ "id", "message" }`) appears only when a check failed to run.
-- `skipped` lists the live checks skipped for want of session data, as `{ "id", "reason" }` sorted by id, with reason `needs-session`; it is empty otherwise. A skipped check is still listed in `checks`.
+- `skipped` lists the checks that were not run, as `{ "id", "reason" }` sorted by id: the live checks for want of session data, with reason `needs-session`, and the checks that ask the real programs where those do not run, with reason `needs-programs`; it is empty otherwise. A skipped check is still listed in `checks`.
 - `schema_version` changes whenever the format changes incompatibly.
 
 `explain --json` prints `{ "id", "title", "implemented", "text" }`.
@@ -654,3 +904,27 @@ The fix commands use these statuses:
 - Each layout has `keys`: every keycode from 8 up the layout gives a symbol, in numeric order (keycodes above 255, which xkeyboard-config names for newer keys such as KEY_SHUFFLE, exist for the sway session only: an X server stops at 255), to the keysyms of its levels 1 and 2, an empty level 2 left out (`0` for an empty level 1); a layout that cannot be compiled (no symbols file or section, or an empty name inside the list, as the first of `,us`) has `keys` `null` and an `error`, and the other layouts are still compiled.
 
 Other keys may be added to these documents.
+
+## The window
+
+```
+regolith-doctor-gtk [--root DIR] [--home DIR] [--snapshot DIR] [--session i3|sway|both]
+```
+
+`regolith-doctor-gtk` is a GTK 4 window over the same core as `regolith-doctor`: every finding, plan, transaction and explanation it shows comes from the core, in process, and it holds no check logic of its own. `regolith-doctor` itself does not link against GTK, so it keeps working when the graphical stack is what is broken. The window follows the desktop's GTK theme and runs in X11 and Wayland sessions alike. Each start opens its own window; a second instance does not join the first.
+
+`--root`, `--home` and `--snapshot` mean what they mean for the command line, and everything the window shows is computed for them. `--session` picks the session filter the window starts with (default `both`). `--user NAME` is accepted and exits with status 4: looking up another user is not implemented in the window yet. `--help` prints the usage text.
+
+| Status | When |
+|---|---|
+| 0 | The window was open and is now closed. |
+| 3 | A usage error; a root that is not a directory; an unreadable or invalid `--snapshot`; or no display could be opened. A message on standard error says which, and no window opens. |
+| 4 | `--user` was given. |
+
+The window starts only what `check` and `fix` start, under the same conditions. With a root other than `/` or with `--snapshot` it starts nothing at all, and the checks that ask the real programs are listed under `Skipped` with `needs-programs`; inspecting the running system it may make the journal call, and those checks start the programs listed in [Programs the doctor starts](#programs-the-doctor-starts).
+
+**Findings.** The `Findings` page lists the findings `check` reports for every check and both sessions, filtered by the session toggles (`Both sessions`, `i3`, `sway`) with the rules of `check --session`, grouped by area (in area-code order, errors first) or by severity (`Errors`, `Warnings`, `Info`, each in area-code order), with a count on every group, and with the report's `skipped` and `failures` lists as the groups `Skipped` (each check with the reason it was skipped, such as `needs-session`) and `Could not run`. A switch hides info findings, and the header counts what is shown (`2 errors, 1 warning, 0 info`, or `No findings`). Selecting a finding shows its check and title, severity, sessions, message, evidence (path and line, or probe; package; note), fix proposals and the check's explanation, the text `explain` prints. `Rescan` runs the checks again off the main loop, keeping the selected finding when the new report has a finding with the same id, message and first evidence; switching the session filter, the grouping or the info switch only filters the last report again.
+
+**Repairs.** The `Fixes` page shows the plan `fix --dry-run` makes for every check: the changes in plan order (a move with its destination), each with its part of the dry-run patch; one toggle per guided fix, in the order `fix` asks for confirmation, none pressed; and the manual items with their commands or the resource lines to add, including the actions that have no session to run in. `Apply` applies the plan the page shows rather than planning again, so its before-hashes guard every file and a file that changed since the preview refuses the run with `changed`, as `fix --plan` does; it does what `fix` does when the pressed guided fixes are accepted and the others declined, and `Result` lists the transactions written, the fixes skipped with their reasons, a `sudo regolith-doctor [--root DIR] fix --id <ID>` line for each fix skipped for want of rights, a refusal with its reason, or `nothing to apply`. The `History` page lists the transactions `history` lists, with the state words `applied`, `undone`, `rolled-back`, `applying` and `undoing`, but it does not recover an interrupted transaction first, so one shows as `applying` or `undoing` until `Apply` or `Undo` recovers it; `Undo` undoes the selected transaction, or the newest applied one when none is selected, as `undo` does. After `Apply` or `Undo` the window rescans; while a scan, an apply or an undo runs, `Rescan`, `Apply` and `Undo` cannot be pressed. Actions in the running session are not performed from the window.
+
+**Writes.** Browsing, rescanning and switching filters write nothing; the window reads the transaction stores without recovering them. `Apply` and `Undo` make exactly the writes `fix` and `undo` make, recovery of an interrupted transaction first: the changed files, the directories a `create` change makes, and the transaction stores (`/var/lib/regolith-doctor` under the root and `~/.local/state/regolith-doctor` in the home).

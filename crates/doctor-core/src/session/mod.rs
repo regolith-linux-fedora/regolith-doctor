@@ -12,15 +12,19 @@
 //!   [`apps`]: what a session starts and lists.
 //! - [`portal`]: portal configuration search and backend choice.
 //! - [`dbus`]: D-Bus service files; [`notify`]: who can own the
-//!   notification name; [`apport`]: crash reports.
+//!   notification name; [`apport`]: Debian's and Ubuntu's crash reports;
+//!   [`coredump`]: systemd-coredump's records in the journal;
+//!   [`abrt`]: Fedora's crash reports.
 //! - [`programs`]: finding a program on a `PATH` inside the root, and the
 //!   programs window manager partials start.
 //!
 //! Nothing here runs a program or asks a live session anything.
 
+pub mod abrt;
 pub mod apport;
 pub mod apps;
 pub mod autostart;
+pub mod coredump;
 pub mod dbus;
 pub mod desktop;
 pub mod env;
@@ -38,7 +42,7 @@ use std::sync::OnceLock;
 
 use crate::finding::Session;
 use crate::registry::Context;
-use crate::rootfs::{FsError, RootFs};
+use crate::rootfs::{FileKind, FsError, RootFs};
 use crate::{dpkg, installed};
 
 /// Whether a session runs on X11 or Wayland.
@@ -161,6 +165,33 @@ pub fn read_passwd(fs: &RootFs) -> Result<Vec<User>, FsError> {
         .collect())
 }
 
+/// The script that starts an X11 session, which decides the profiles it
+/// reads and what it adds to the XDG directory lists.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum X11Startup {
+    /// Debian's and Ubuntu's Xsession with its `/etc/X11/Xsession.d`
+    /// snippets.
+    Xsession,
+    /// Fedora's `/etc/X11/xinit/Xsession`, which GDM runs as
+    /// `/etc/gdm/Xsession`: `xinitrc-common`, then the session through
+    /// the user's login shell.
+    Xinit,
+}
+
+impl X11Startup {
+    /// Fedora's when there is no `/etc/X11/Xsession.d` directory and
+    /// `/etc/X11/xinit/xinitrc-common` exists; Debian's otherwise.
+    pub fn of(fs: &RootFs) -> Result<X11Startup, FsError> {
+        Ok(
+            if fs.kind("/etc/X11/Xsession.d")? != FileKind::Dir && fs.exists(env::XINITRC_COMMON)? {
+                X11Startup::Xinit
+            } else {
+                X11Startup::Xsession
+            },
+        )
+    }
+}
+
 /// The user and the system as the session model sees them.
 #[derive(Debug, Clone)]
 pub struct Inputs {
@@ -172,10 +203,15 @@ pub struct Inputs {
     /// The user's passwd entry: the one named by `--user`, else the first
     /// whose home directory is the home.
     pub user: Option<User>,
-    /// dpkg's status file.
+    /// The package database ([`installed::read_database`]).
     pub packages: Vec<dpkg::Package>,
     /// Installed packages and their versions.
     pub installed: BTreeMap<String, String>,
+    /// The root's package system, which tells the display manager's
+    /// built-in `PATH`.
+    pub system: installed::PackageSystem,
+    /// How the X11 session starts.
+    pub x11_startup: X11Startup,
     /// Every path an installed package's file list holds, and the package.
     owners: OnceLock<BTreeMap<String, String>>,
 }
@@ -204,7 +240,9 @@ impl Inputs {
                     .cloned()
             }),
         };
-        let packages = dpkg::read_status(&cx.fs)?.unwrap_or_default();
+        let packages = installed::read_database(&cx.fs)?.unwrap_or_default();
+        let system = installed::PackageSystem::of(&cx.fs)?;
+        let x11_startup = X11Startup::of(&cx.fs)?;
         let installed = packages
             .iter()
             .filter(|p| p.is_installed())
@@ -216,6 +254,8 @@ impl Inputs {
             user,
             packages,
             installed,
+            system,
+            x11_startup,
             owners: OnceLock::new(),
         })
     }

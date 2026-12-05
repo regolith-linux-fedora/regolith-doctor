@@ -52,6 +52,7 @@ fn clean_system_exits_zero_with_an_empty_report() {
             "CFG-005",
             "CFG-006",
             "CFG-007",
+            "CFG-011",
             "CFG-012",
             "CFG-014",
             "CFG-015",
@@ -79,6 +80,7 @@ fn clean_system_exits_zero_with_an_empty_report() {
             "LNCH-003",
             "LOOK-001",
             "LOOK-003",
+            "LOOK-004",
             "NOTIF-001",
             "NOTIF-002",
             "PKG-001",
@@ -99,6 +101,7 @@ fn clean_system_exits_zero_with_an_empty_report() {
             "SES-002",
             "SES-003",
             "SES-004",
+            "SES-005",
             "SES-006",
             "SES-007",
             "SES-008",
@@ -117,18 +120,26 @@ fn clean_system_exits_zero_with_an_empty_report() {
     );
     assert_eq!(json["findings"], serde_json::json!([]));
     assert!(json.get("failures").is_none());
-    // Another root has no session to ask: the live checks are skipped.
-    let skipped: Vec<&str> = json["skipped"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|s| {
-            assert_eq!(s["reason"], "needs-session");
-            s["id"].as_str().unwrap()
-        })
-        .collect();
+    // Another root has no session to ask and no programs to start: the
+    // live checks and the checks that start programs are skipped. An
+    // Ubuntu system keeps its packages with dpkg: the DNF checks are
+    // skipped too.
+    let skipped = |reason: &str| -> Vec<&str> {
+        json["skipped"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|s| s["reason"] == reason)
+            .map(|s| s["id"].as_str().unwrap())
+            .collect()
+    };
+    assert_eq!(json["skipped"].as_array().unwrap().len(), 16);
     assert_eq!(
-        skipped,
+        skipped("needs-rpm"),
+        ["DNF-001", "DNF-002", "DNF-003", "DNF-004", "DNF-005"]
+    );
+    assert_eq!(
+        skipped("needs-session"),
         [
             "BAR-004",
             "CFG-015",
@@ -139,6 +150,10 @@ fn clean_system_exits_zero_with_an_empty_report() {
             "PORT-002",
             "XRES-009"
         ]
+    );
+    assert_eq!(
+        skipped("needs-programs"),
+        ["CFG-011", "LOOK-004", "SES-005"]
     );
 }
 
@@ -170,7 +185,7 @@ fn text_output_names_the_check_and_the_file() {
     assert!(text.contains("ENV-001 error [i3, sway]:"), "{text}");
     assert!(text.contains("at /proc/sys/kernel/arch"), "{text}");
     assert!(
-        text.contains("82 checks run: 1 error, 0 warnings, 0 info"),
+        text.contains("85 checks run: 1 error, 0 warnings, 0 info"),
         "{text}"
     );
 }
@@ -210,7 +225,7 @@ fn apt_checks_can_be_selected_by_id_and_session() {
     assert_eq!(json["checks"], serde_json::json!(["APT-001", "APT-010"]));
     // Seven checks concern one session only: SES-003, PWR-001 and DISP-001
     // sway, COMP-003, COMP-004, INPUT-001 and BAR-001 i3.
-    for (session, count) in [("i3", 79), ("sway", 78)] {
+    for (session, count) in [("i3", 82), ("sway", 81)] {
         let out = doctor(&["--json", "check", "--root", root, "--session", session]);
         let json: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
         assert_eq!(json["checks"].as_array().unwrap().len(), count, "{session}");
@@ -465,7 +480,7 @@ fn link_loops_fail_only_the_checks_that_need_the_file() {
             "SES-010"
         ]
     );
-    assert_eq!(json["checks"].as_array().unwrap().len(), 82);
+    assert_eq!(json["checks"].as_array().unwrap().len(), 85);
     assert_eq!(json["findings"][0]["id"], "APT-002");
 }
 
@@ -565,17 +580,6 @@ fn explain_rejects_unknown_ids_and_defers_topics() {
 }
 
 #[test]
-fn unimplemented_commands_exit_four() {
-    let out = doctor(&["validate"]);
-    assert_eq!(out.status.code(), Some(4));
-    assert!(
-        String::from_utf8(out.stderr)
-            .unwrap()
-            .contains("not implemented yet")
-    );
-}
-
-#[test]
 fn usage_errors_exit_three_and_help_exits_zero() {
     assert_eq!(doctor(&["frobnicate"]).status.code(), Some(3));
     assert_eq!(doctor(&["check", "--id", "nope"]).status.code(), Some(3));
@@ -587,6 +591,96 @@ fn usage_errors_exit_three_and_help_exits_zero() {
     );
     assert_eq!(doctor(&["--help"]).status.code(), Some(0));
     assert_eq!(doctor(&["--version"]).status.code(), Some(0));
+}
+
+#[test]
+fn upgrade_check_statuses_and_document() {
+    // noble with no Prompt setting: the upgrader offers resolute.
+    let root = fixture("ubuntu-noble");
+    let root = root.to_str().unwrap();
+    let run = |args: &[&str]| {
+        let mut all = vec!["--root", root];
+        all.extend_from_slice(args);
+        doctor(&all)
+    };
+    let out = run(&["--json", "upgrade-check", "--to", "resolute"]);
+    assert_eq!(out.status.code(), Some(0));
+    let json: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(json["schema_version"], 1);
+    assert_eq!(json["from"]["codename"], "noble");
+    assert_eq!(json["from"]["prompt"], "normal");
+    assert_eq!(json["to"]["version"], "26.04");
+    assert_eq!(json["upgrader"]["offers"], "resolute");
+    assert_eq!(json["lists"], serde_json::Value::Null);
+    assert_eq!(json["findings"], serde_json::json!([]));
+    // Not offered at all: an error that names what a normal Prompt offers.
+    let out = run(&["--json", "upgrade-check", "--to", "stonking"]);
+    assert_eq!(out.status.code(), Some(2));
+    let json: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(json["findings"][0]["kind"], "release-path");
+    assert_eq!(
+        json["findings"][0]["offered"],
+        serde_json::json!({ "normal": "resolute", "devel": null })
+    );
+    let text = String::from_utf8(run(&["upgrade-check", "--to", "stonking"]).stdout).unwrap();
+    assert!(text.starts_with("error release-path []: "), "{text}");
+    assert_eq!(text.lines().count(), 2, "{text}");
+    for (args, status) in [
+        (&["upgrade-check", "--to", "noble"][..], 3),
+        (&["upgrade-check", "--to", "bionic"], 3),
+        (&["upgrade-check"], 3),
+        (
+            &[
+                "upgrade-check",
+                "--to",
+                "resolute",
+                "--lists",
+                "/nonexistent",
+            ],
+            3,
+        ),
+        (
+            &[
+                "--snapshot",
+                "/nonexistent",
+                "upgrade-check",
+                "--to",
+                "resolute",
+            ],
+            3,
+        ),
+        (
+            &["--user", "someone", "upgrade-check", "--to", "resolute"],
+            4,
+        ),
+        // --user comes before the input failures, a missing --to included,
+        // and --snapshot before --user.
+        (&["--user", "someone", "upgrade-check"], 4),
+        (&["--user", "someone", "upgrade-check", "--to", "bionic"], 4),
+        (
+            &[
+                "--snapshot",
+                "/nonexistent",
+                "--user",
+                "someone",
+                "upgrade-check",
+            ],
+            3,
+        ),
+    ] {
+        assert_eq!(run(args).status.code(), Some(status), "{args:?}");
+    }
+    for other in ["debian-trixie-arm64", "linuxmint", "empty"] {
+        let tree = fixture(other);
+        let out = doctor(&[
+            "--root",
+            tree.to_str().unwrap(),
+            "upgrade-check",
+            "--to",
+            "resolute",
+        ]);
+        assert_eq!(out.status.code(), Some(3), "{other}");
+    }
 }
 
 #[test]
